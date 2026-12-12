@@ -74,6 +74,8 @@ function AdminEventEditorPage() {
   const editorQuery = useQuery({
     queryKey: ['admin-event-editor', id],
     queryFn: () => loadAdminEventEditor({ data: { id } }),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const { adminViewer } = Route.useRouteContext()
   const [message, setMessage] = useState<string | null>(null)

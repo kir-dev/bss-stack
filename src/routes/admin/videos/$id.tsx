@@ -148,6 +148,9 @@ function AdminVideoEditorPage() {
   const editorQuery = useQuery({
     queryKey: ['admin-video-editor', id],
     queryFn: () => loadAdminVideoEditor({ data: { id } }),
+    // A newer version remounts the editor, which would drop unsaved changes.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const { adminViewer } = Route.useRouteContext()
   // Kept here because a reload remounts the editor.
