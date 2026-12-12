@@ -76,7 +76,7 @@ export function matchCrew(
 // atob returns one character per byte, so the UTF-8 still has to be decoded.
 function decodeBase64Url(data: string): string {
   const binary = atob(data.replaceAll('-', '+').replaceAll('_', '/'))
-  return new TextDecoder().decode(
+  return new TextDecoder('utf-8', { fatal: true }).decode(
     Uint8Array.from(binary, (char) => char.charCodeAt(0)),
   )
 }

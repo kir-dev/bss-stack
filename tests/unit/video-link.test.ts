@@ -29,6 +29,7 @@ describe('parseVideoLink', () => {
       '',
       '%%%',
       data.slice(0, -6),
+      Buffer.from('{"title":"Gólyabál"}', 'latin1').toString('base64url'),
       encode(null),
       encode('x'),
       encode([1]),
