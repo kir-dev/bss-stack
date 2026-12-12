@@ -150,6 +150,8 @@ function AdminVideoEditorPage() {
     queryFn: () => loadAdminVideoEditor({ data: { id } }),
   })
   const { adminViewer } = Route.useRouteContext()
+  // Kept here because a reload remounts the editor.
+  const [message, setMessage] = useState<string | null>(null)
 
   if (editorQuery.isPending) {
     return <LoadingState />
@@ -181,6 +183,8 @@ function AdminVideoEditorPage() {
         payload.options.staffRoles,
         payload.options.members,
       )}
+      message={message}
+      setMessage={setMessage}
       onReload={() =>
         queryClient.invalidateQueries({ queryKey: ['admin-video-editor', id] })
       }
@@ -194,6 +198,8 @@ function VideoEditor({
   mediaHost,
   isLeadership,
   crewMatch,
+  message,
+  setMessage,
   onReload,
 }: {
   detail: AdminVideoDetail
@@ -202,6 +208,8 @@ function VideoEditor({
   isLeadership: boolean
   /** The crew from the request manager link, empty without one. */
   crewMatch: CrewMatch
+  message: string | null
+  setMessage: (message: string | null) => void
   onReload: () => Promise<unknown>
 }) {
   const [form, setForm] = useState<EditorForm>(() => formFromDetail(detail))
@@ -212,9 +220,9 @@ function VideoEditor({
   const [staff, setStaff] = useState<
     Array<{ roleId: string; memberSub: string }>
   >(
-    detail.staffAssignments.length > 0
-      ? detail.staffAssignments
-      : crewMatch.assignments,
+    detail.status === 'draft' && detail.staffAssignments.length === 0
+      ? crewMatch.assignments
+      : detail.staffAssignments,
   )
   const [relatedIds, setRelatedIds] = useState<string[]>(detail.relatedVideoIds)
 
@@ -233,7 +241,6 @@ function VideoEditor({
 
   const [busy, setBusy] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
-  const [message, setMessage] = useState<string | null>(null)
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
 
@@ -406,7 +413,9 @@ function VideoEditor({
   async function publish() {
     const saved = await saveAll()
     if (!saved) return
-    await call('publish', {}, 'Videó publikálva.')
+    const published = await call('publish', {}, 'Videó publikálva.')
+    // The server sets the status and the upload date.
+    if (published) await onReload()
   }
 
   async function archiveAction() {

@@ -76,6 +76,7 @@ function AdminEventEditorPage() {
     queryFn: () => loadAdminEventEditor({ data: { id } }),
   })
   const { adminViewer } = Route.useRouteContext()
+  const [message, setMessage] = useState<string | null>(null)
 
   if (editorQuery.isPending) {
     return <LoadingState />
@@ -102,6 +103,8 @@ function AdminEventEditorPage() {
       options={options}
       mediaAllowedHosts={editorQuery.data.mediaAllowedHosts}
       isLeadership={adminViewer.level === 'leadership'}
+      message={message}
+      setMessage={setMessage}
       onReload={() =>
         queryClient.invalidateQueries({ queryKey: ['admin-event-editor', id] })
       }
@@ -114,12 +117,16 @@ function EventEditor({
   options,
   mediaAllowedHosts,
   isLeadership,
+  message,
+  setMessage,
   onReload,
 }: {
   detail: AdminEventDetail
   options: AdminEventEditorOptions
   mediaAllowedHosts: string[]
   isLeadership: boolean
+  message: string | null
+  setMessage: (message: string | null) => void
   onReload: () => Promise<unknown>
 }) {
   const navigate = useNavigate()
@@ -139,7 +146,6 @@ function EventEditor({
   >(detail.staffAssignments)
   const [busy, setBusy] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
-  const [message, setMessage] = useState<string | null>(null)
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
 
@@ -275,7 +281,8 @@ function EventEditor({
   async function publish() {
     const saved = await saveAll()
     if (!saved) return
-    await call('publish', {}, 'Esemény publikálva.')
+    const published = await call('publish', {}, 'Esemény publikálva.')
+    if (published) await onReload()
   }
 
   async function deletePermanently() {
