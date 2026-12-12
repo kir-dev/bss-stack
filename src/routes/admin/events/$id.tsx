@@ -256,8 +256,8 @@ function EventEditor({
     return call('staff', { assignments: staff }, successMessage)
   }
 
-  /** The bottom save button saves every section with unsaved changes. */
-  async function saveAll() {
+  /** Saves every section with unsaved changes. False when a save failed. */
+  async function saveAll(): Promise<boolean> {
     const pending = [
       { dirty: staffDirty, save: saveStaff },
       { dirty: formDirty, save: saveDraft },
@@ -267,12 +267,14 @@ function EventEditor({
       const saved = await item.save(
         isLast && pending.length > 1 ? 'Minden változás elmentve.' : undefined,
       )
-      if (!saved) return
+      if (!saved) return false
     }
+    return true
   }
 
   async function publish() {
-    if (formDirty && !(await saveDraft())) return
+    const saved = await saveAll()
+    if (!saved) return
     await call('publish', {}, 'Esemény publikálva.')
   }
 
