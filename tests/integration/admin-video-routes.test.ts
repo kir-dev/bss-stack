@@ -9,7 +9,10 @@ import {
   testConfig,
 } from '../helpers/admin-api.ts'
 import { handleAdminVideoRoutes } from '#/server/api/admin/video-routes.ts'
-import { getAdminVideoDetail } from '#/server/admin/video-detail.ts'
+import {
+  getAdminVideoDetail,
+  getAdminVideoEditorOptions,
+} from '#/server/admin/video-detail.ts'
 import {
   getAdminVideoList,
   parseAdminVideoFilters,
@@ -690,6 +693,16 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
     expect(
       await getAdminVideoDetail(ctx.db, '00000000-0000-4000-8000-000000000000'),
     ).toBeNull()
+  })
+
+  it('a szerkesztő a tagok felhasználónevét is megkapja', async () => {
+    const ctx = await setupAdminApiTest('bss_videditoropts')
+    const options = await getAdminVideoEditorOptions(ctx.db)
+    expect(options.members).toContainEqual({
+      sub: 'sub-admin-member',
+      fullName: 'Admin Tag',
+      username: 'adminmember',
+    })
   })
 
   it('minden domain-művelet auditbejegyzést ír', async () => {

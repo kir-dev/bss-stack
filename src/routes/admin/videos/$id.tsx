@@ -34,6 +34,7 @@ import { VideoVisibility } from '#/components/admin/VideoVisibility.tsx'
 import { postJson } from '#/lib/admin-api.ts'
 import { VISIBILITY_OPTIONS, videoStatusLabel } from '#/lib/admin-labels.ts'
 import { formatAdminDateTimeHu } from '#/lib/format-date.ts'
+import { matchCrew, parseVideoLink } from '#/lib/video-link.ts'
 import { videoAssetUrls } from '#/lib/video-media.ts'
 import {
   normalizeYoutubeVideoId,
@@ -46,6 +47,7 @@ import {
 } from '#/lib/song-list.ts'
 import type { SearchSelectOption } from '#/components/admin/SearchSelect.tsx'
 import type { SongEntry } from '#/lib/song-list.ts'
+import type { CrewMatch } from '#/lib/video-link.ts'
 import type { VideoMediaSourceKind } from '#/lib/video-media.ts'
 import type { AdminVideoDetail } from '#/server/admin/video-detail.ts'
 
@@ -68,6 +70,9 @@ const loadAdminVideoEditor = createServerFn({ method: 'GET' })
   })
 
 export const Route = createFileRoute('/admin/videos/$id')({
+  validateSearch: (search: Record<string, unknown>): { data?: string } => ({
+    data: typeof search['data'] === 'string' ? search['data'] : undefined,
+  }),
   loader: ({ params, context }) => {
     // A malformed id can't match any row; the server function would reject it.
     if (!isUuid(params.id)) {
@@ -138,6 +143,7 @@ function toDatetimeLocal(date: Date): string {
 
 function AdminVideoEditorPage() {
   const { id } = Route.useParams()
+  const { data } = Route.useSearch()
   const queryClient = useQueryClient()
   const editorQuery = useQuery({
     queryKey: ['admin-video-editor', id],
@@ -170,6 +176,11 @@ function AdminVideoEditorPage() {
       options={payload.options}
       mediaHost={payload.mediaHost}
       isLeadership={adminViewer.level === 'leadership'}
+      crewMatch={matchCrew(
+        parseVideoLink(data)?.crew ?? [],
+        payload.options.staffRoles,
+        payload.options.members,
+      )}
       onReload={() =>
         queryClient.invalidateQueries({ queryKey: ['admin-video-editor', id] })
       }
@@ -182,12 +193,15 @@ function VideoEditor({
   options,
   mediaHost,
   isLeadership,
+  crewMatch,
   onReload,
 }: {
   detail: AdminVideoDetail
   options: Awaited<ReturnType<typeof getAdminVideoEditorOptions>>
   mediaHost: string
   isLeadership: boolean
+  /** The crew from the request manager link, empty without one. */
+  crewMatch: CrewMatch
   onReload: () => Promise<unknown>
 }) {
   const [form, setForm] = useState<EditorForm>(() => formFromDetail(detail))
@@ -197,7 +211,11 @@ function VideoEditor({
   const [tagIds, setTagIds] = useState<string[]>(detail.tagIds)
   const [staff, setStaff] = useState<
     Array<{ roleId: string; memberSub: string }>
-  >(detail.staffAssignments)
+  >(
+    detail.staffAssignments.length > 0
+      ? detail.staffAssignments
+      : crewMatch.assignments,
+  )
   const [relatedIds, setRelatedIds] = useState<string[]>(detail.relatedVideoIds)
 
   const [savedFormSnapshot, setSavedFormSnapshot] = useState(() =>
@@ -455,6 +473,13 @@ function VideoEditor({
       )}
       {problems.length > 0 && <ValidationProblems problems={problems} />}
       {message !== null && <FormMessage>{message}</FormMessage>}
+      {crewMatch.unmatched.length > 0 && (
+        <WarningList
+          warnings={[
+            `Nem sikerült mindenkit automatikusan felvenni a stáblistára. Kézzel add hozzá: ${crewMatch.unmatched.join(', ')}`,
+          ]}
+        />
+      )}
 
       <section className="flex flex-col gap-4 rounded border border-(--nav-border-b) p-4">
         <h2 className="font-bold text-(--bss-text)">Alapadatok</h2>
