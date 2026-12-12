@@ -29,7 +29,7 @@ import {
 } from '#/db/schema.ts'
 import { slugify } from '#/server/shared/slug.ts'
 import { TEXT_LIMITS } from '#/server/shared/text.ts'
-import { normalizeCatalogName } from '#/server/catalog/names.ts'
+import { normalizeCatalogName } from '#/lib/catalog-name.ts'
 import { parseAcademicSemester } from '#/server/members/member-fields.ts'
 
 // ---------------------------------------------------------------------------

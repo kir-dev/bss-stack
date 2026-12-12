@@ -1,4 +1,5 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
+import { normalizeCatalogName } from '#/lib/catalog-name.ts'
 import type { Clock } from '#/lib/clock.ts'
 import { systemClock } from '#/lib/clock.ts'
 import { ForbiddenError } from '#/server/auth/guards.ts'
@@ -12,7 +13,7 @@ import {
   validateRequiredText,
 } from '#/server/shared/text.ts'
 import { writeAudit } from '#/server/shared/write.ts'
-import { isAccentSimilar, normalizeCatalogName } from './names.ts'
+import { isAccentSimilar } from './names.ts'
 
 export class CatalogNameConflictError extends Error {
   constructor(name: string) {

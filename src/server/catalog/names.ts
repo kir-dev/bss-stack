@@ -1,9 +1,5 @@
-import { slugify } from "../shared/slug"
-
-export function normalizeCatalogName(raw: string): string {
-  return raw.trim().replace(/\s+/g, ' ').toLowerCase()
-}
-
+import { slugify } from '../shared/slug'
+import { normalizeCatalogName } from '#/lib/catalog-name.ts'
 
 export function isAccentSimilar(a: string, b: string): boolean {
   const fa = slugify(normalizeCatalogName(a))

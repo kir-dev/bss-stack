@@ -1,4 +1,5 @@
 import { eq, sql } from 'drizzle-orm'
+import { normalizeCatalogName } from '#/lib/catalog-name.ts'
 import type { Clock } from '#/lib/clock.ts'
 import { systemClock } from '#/lib/clock.ts'
 import { ForbiddenError } from '#/server/auth/guards.ts'
@@ -12,7 +13,6 @@ import {
   validateRequiredText,
 } from '#/server/shared/text.ts'
 import { writeAudit } from '#/server/shared/write.ts'
-import { normalizeCatalogName } from './names.ts'
 import { CatalogNameConflictError } from './tags.ts'
 
 export class StaffRoleNotFoundError extends Error {
