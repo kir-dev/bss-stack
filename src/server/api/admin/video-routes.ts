@@ -70,6 +70,7 @@ export async function handleAdminVideoRoutes(
       const body = await readJsonBody(request)
       const row = await createVideoDraft(db, domainDeps, {
         title: typeof body['title'] === 'string' ? body['title'] : '',
+        recordedAt: optionalNullableString(body['recordedAt']),
         // New videos are almost always 16:9 HD with both qualities encoded.
         encodingGroup: '16a9_HD',
         hasHq: true,

@@ -164,6 +164,36 @@ describe.skipIf(!hasTestDatabase)('BSS-028: piszkozat és publikálás', () => {
     expect(detail?.status).toBe('draft')
   })
 
+  it('piszkozat létrehozásakor a készülés dátuma is megadható', async () => {
+    const ctx = await setupAdminApiTest('bss_vidrecorded')
+    const create = async (body: Record<string, unknown>) =>
+      responseBody(
+        await handleAdminVideoRoutes(
+          jsonRequest(ctx.memberToken, '/api/admin/videos', body),
+          'create',
+          undefined,
+          depsFor(ctx),
+        ),
+      )
+    const recordedAt = async (id: unknown) =>
+      (await getAdminVideoDetail(ctx.db, String(id)))?.recordedAt
+
+    const withDate = await create({
+      title: 'Dátummal',
+      recordedAt: '2026-11-20',
+    })
+    expect(withDate.status).toBe(200)
+    expect(await recordedAt(withDate.payload['id'])).toBe('2026-11-20')
+
+    const withoutDate = await create({ title: 'Dátum nélkül' })
+    expect(withoutDate.status).toBe(200)
+    expect(await recordedAt(withoutDate.payload['id'])).toBeNull()
+
+    const invalid = await create({ title: 'Hibás', recordedAt: 'tegnap' })
+    expect(invalid.status).toBe(400)
+    expect(invalid.payload['error']).toBe('validation')
+  })
+
   it('mediaSource és youtubeUrl mentése; ismeretlen forrás 400', async () => {
     const ctx = await setupAdminApiTest('bss vidyoutube')
     const created = await handleAdminVideoRoutes(

@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { postJson } from '#/lib/admin-api.ts'
+import { parseVideoLink } from '#/lib/video-link.ts'
 import { AdminPrimaryButton, AdminTextField } from '#/components/admin/form.tsx'
 import {
   LoginRequiredBanner,
@@ -8,12 +9,17 @@ import {
 } from '#/components/admin/Alerts.tsx'
 
 export const Route = createFileRoute('/admin/videos/new')({
+  validateSearch: (search: Record<string, unknown>): { data?: string } => ({
+    data: typeof search['data'] === 'string' ? search['data'] : undefined,
+  }),
   component: NewVideoPage,
 })
 
 function NewVideoPage() {
   const navigate = useNavigate()
-  const [title, setTitle] = useState('')
+  const { data } = Route.useSearch()
+  const link = parseVideoLink(data)
+  const [title, setTitle] = useState(link?.title ?? '')
   const [busy, setBusy] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
@@ -27,12 +33,14 @@ function NewVideoPage() {
 
     const result = await postJson<{ id: string }>('/api/admin/videos', {
       title,
+      recordedAt: link?.recordedAt,
     })
     setBusy(false)
     if (result.ok) {
       await navigate({
         to: '/admin/videos/$id',
         params: { id: result.data.id },
+        search: link === null ? {} : { data },
       })
       return
     }
