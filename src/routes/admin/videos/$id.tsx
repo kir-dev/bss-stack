@@ -352,10 +352,10 @@ function VideoEditor({
   }
 
   /**
-   * The bottom save button saves every section with unsaved changes, asking
-   * first when more than one section is affected.
+   * Saves every section with unsaved changes, asking first when more than one
+   * section is affected. False when that was declined or a save failed.
    */
-  async function saveAll() {
+  async function saveAll(): Promise<boolean> {
     // Basic fields go last: their save may return warnings, which should be
     // the message left on screen.
     const pending = [
@@ -364,7 +364,7 @@ function VideoEditor({
       { dirty: relatedDirty, label: 'kapcsolódó videók', save: saveRelated },
       { dirty: formDirty, label: 'alapadatok', save: saveDraft },
     ].filter((item) => item.dirty)
-    if (pending.length === 0) return
+    if (pending.length === 0) return true
     if (pending.length > 1) {
       const labels = pending.map((item) => item.label).join(', ')
       if (
@@ -372,7 +372,7 @@ function VideoEditor({
           `Több helyen is van mentetlen változás (${labels}). Mindet elmented?`,
         )
       ) {
-        return
+        return false
       }
     }
     for (const [index, item] of pending.entries()) {
@@ -380,20 +380,15 @@ function VideoEditor({
       const saved = await item.save(
         isLast && pending.length > 1 ? 'Minden változás elmentve.' : undefined,
       )
-      if (!saved) return
+      if (!saved) return false
     }
+    return true
   }
 
   async function publish() {
-    const saved = await saveCore()
+    const saved = await saveAll()
     if (!saved) return
     await call('publish', {}, 'Videó publikálva.')
-  }
-
-  /** Save the fields before publishing so the status change works on fresh data. */
-  async function saveCore(): Promise<boolean> {
-    if (!isDirty) return true
-    return saveDraft()
   }
 
   async function archiveAction() {
