@@ -33,7 +33,11 @@ import { StaffListEditor } from '#/components/admin/StaffListEditor.tsx'
 import { VideoVisibility } from '#/components/admin/VideoVisibility.tsx'
 import { postJson } from '#/lib/admin-api.ts'
 import { VISIBILITY_OPTIONS, videoStatusLabel } from '#/lib/admin-labels.ts'
-import { formatAdminDateTimeHu } from '#/lib/format-date.ts'
+import {
+  budapestDatetimeLocalToIso,
+  formatAdminDateTimeHu,
+  toBudapestDatetimeLocal,
+} from '#/lib/format-date.ts'
 import { matchCrew, parseVideoLink } from '#/lib/video-link.ts'
 import { videoAssetUrls } from '#/lib/video-media.ts'
 import {
@@ -124,21 +128,10 @@ function formFromDetail(detail: AdminVideoDetail): EditorForm {
     eventId: detail.eventId ?? '',
     recordedAt: detail.recordedAt ?? '',
     publishedAtLocal:
-      detail.publishedAt !== null ? toDatetimeLocal(detail.publishedAt) : '',
+      detail.publishedAt !== null
+        ? toBudapestDatetimeLocal(detail.publishedAt)
+        : '',
   }
-}
-
-function toDatetimeLocal(date: Date): string {
-  // Local time in Europe/Budapest for the datetime-local field.
-  const formatter = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Europe/Budapest',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-  return formatter.format(date).replace('T', 'T')
 }
 
 function AdminVideoEditorPage() {
@@ -375,7 +368,7 @@ function VideoEditor({
         publishedAt:
           form.publishedAtLocal === ''
             ? null
-            : new Date(`${form.publishedAtLocal}:00+02:00`).toISOString(),
+            : budapestDatetimeLocalToIso(form.publishedAtLocal),
       },
       successMessage,
     )
