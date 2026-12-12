@@ -243,6 +243,8 @@ function VideoEditor({
   )
 
   const [busy, setBusy] = useState(false)
+  // The reload after publishing would drop anything typed meanwhile.
+  const [publishing, setPublishing] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
@@ -414,11 +416,12 @@ function VideoEditor({
   }
 
   async function publish() {
-    const saved = await saveAll()
-    if (!saved) return
-    const published = await call('publish', {}, 'Videó publikálva.')
+    setPublishing(true)
+    const published =
+      (await saveAll()) && (await call('publish', {}, 'Videó publikálva.'))
     // The server sets the status and the upload date.
     if (published) await onReload()
+    setPublishing(false)
   }
 
   async function archiveAction() {
@@ -448,7 +451,7 @@ function VideoEditor({
   const statusLabel = videoStatusLabel(detail.status)
 
   return (
-    <main className="flex w-full flex-col gap-6">
+    <main className="flex w-full flex-col gap-6" inert={publishing}>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-(--bss-text)">{detail.title}</h1>
         <span className="rounded bg-(--nav-search-bg) px-2 py-1 text-xs font-bold text-(--bss-text-secondary)">

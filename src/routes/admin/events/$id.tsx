@@ -147,6 +147,7 @@ function EventEditor({
     Array<{ roleId: string; memberSub: string }>
   >(detail.staffAssignments)
   const [busy, setBusy] = useState(false)
+  const [publishing, setPublishing] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
@@ -281,10 +282,11 @@ function EventEditor({
   }
 
   async function publish() {
-    const saved = await saveAll()
-    if (!saved) return
-    const published = await call('publish', {}, 'Esemény publikálva.')
+    setPublishing(true)
+    const published =
+      (await saveAll()) && (await call('publish', {}, 'Esemény publikálva.'))
     if (published) await onReload()
+    setPublishing(false)
   }
 
   async function deletePermanently() {
@@ -292,7 +294,7 @@ function EventEditor({
   }
 
   return (
-    <main className="flex w-full flex-col gap-6">
+    <main className="flex w-full flex-col gap-6" inert={publishing}>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-(--bss-text)">{detail.title}</h1>
         <span className="rounded bg-(--nav-search-bg) px-2 py-1 text-xs font-bold text-(--bss-text-secondary)">
