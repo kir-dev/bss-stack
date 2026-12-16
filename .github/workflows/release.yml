@@ -98,6 +98,10 @@ jobs:
           labels: |
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
 
+      - name: Clear runner Docker Hub credentials
+        if: steps.version.outputs.skip != 'true'
+        run: docker logout
+
       - uses: docker/setup-buildx-action@v3
         if: steps.version.outputs.skip != 'true'
 
