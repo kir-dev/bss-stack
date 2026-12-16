@@ -21,6 +21,7 @@ import { Route as AdminAuditRouteImport } from './routes/admin/audit'
 import { Route as AdminHomepageRouteImport } from './routes/admin/homepage'
 import { Route as AdminMembersRouteImport } from './routes/admin/members'
 import { Route as AdminTrashRouteImport } from './routes/admin/trash'
+import { Route as EventSlugRouteImport } from './routes/event/$slug'
 import { Route as EventsIndexRouteImport } from './routes/events/index'
 import { Route as EventsSlugRouteImport } from './routes/events/$slug'
 import { Route as MembersIndexRouteImport } from './routes/members/index'
@@ -100,6 +101,11 @@ const AdminTrashRoute = AdminTrashRouteImport.update({
   id: '/trash',
   path: '/trash',
   getParentRoute: () => AdminRoute,
+} as any)
+const EventSlugRoute = EventSlugRouteImport.update({
+  id: '/event/$slug',
+  path: '/event/$slug',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const EventsIndexRoute = EventsIndexRouteImport.update({
   id: '/events/',
@@ -209,6 +215,7 @@ export interface FileRoutesByFullPath {
   '/admin/homepage': typeof AdminHomepageRoute
   '/admin/members': typeof AdminMembersRoute
   '/admin/trash': typeof AdminTrashRoute
+  '/event/$slug': typeof EventSlugRoute
   '/events/$slug': typeof EventsSlugRoute
   '/members/$slug': typeof MembersSlugRoute
   '/members/alumni': typeof MembersAlumniRoute
@@ -241,6 +248,7 @@ export interface FileRoutesByTo {
   '/admin/homepage': typeof AdminHomepageRoute
   '/admin/members': typeof AdminMembersRoute
   '/admin/trash': typeof AdminTrashRoute
+  '/event/$slug': typeof EventSlugRoute
   '/events/$slug': typeof EventsSlugRoute
   '/members/$slug': typeof MembersSlugRoute
   '/members/alumni': typeof MembersAlumniRoute
@@ -275,6 +283,7 @@ export interface FileRoutesById {
   '/admin/homepage': typeof AdminHomepageRoute
   '/admin/members': typeof AdminMembersRoute
   '/admin/trash': typeof AdminTrashRoute
+  '/event/$slug': typeof EventSlugRoute
   '/events/$slug': typeof EventsSlugRoute
   '/members/$slug': typeof MembersSlugRoute
   '/members/alumni': typeof MembersAlumniRoute
@@ -310,6 +319,7 @@ export interface FileRouteTypes {
     | '/admin/homepage'
     | '/admin/members'
     | '/admin/trash'
+    | '/event/$slug'
     | '/events/$slug'
     | '/members/$slug'
     | '/members/alumni'
@@ -342,6 +352,7 @@ export interface FileRouteTypes {
     | '/admin/homepage'
     | '/admin/members'
     | '/admin/trash'
+    | '/event/$slug'
     | '/events/$slug'
     | '/members/$slug'
     | '/members/alumni'
@@ -375,6 +386,7 @@ export interface FileRouteTypes {
     | '/admin/homepage'
     | '/admin/members'
     | '/admin/trash'
+    | '/event/$slug'
     | '/events/$slug'
     | '/members/$slug'
     | '/members/alumni'
@@ -405,6 +417,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   SearchRoute: typeof SearchRoute
   TagokRoute: typeof TagokRoute
+  EventSlugRoute: typeof EventSlugRoute
   EventsSlugRoute: typeof EventsSlugRoute
   MembersSlugRoute: typeof MembersSlugRoute
   MembersAlumniRoute: typeof MembersAlumniRoute
@@ -503,6 +516,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/trash'
       preLoaderRoute: typeof AdminTrashRouteImport
       parentRoute: typeof AdminRoute
+    }
+    '/event/$slug': {
+      id: '/event/$slug'
+      path: '/event/$slug'
+      fullPath: '/event/$slug'
+      preLoaderRoute: typeof EventSlugRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/events/': {
       id: '/events/'
@@ -682,6 +702,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   SearchRoute: SearchRoute,
   TagokRoute: TagokRoute,
+  EventSlugRoute: EventSlugRoute,
   EventsSlugRoute: EventsSlugRoute,
   MembersSlugRoute: MembersSlugRoute,
   MembersAlumniRoute: MembersAlumniRoute,
