@@ -118,7 +118,7 @@ export interface AdminVideoEditorOptions {
   events: Array<{ id: string; title: string }>
   tags: Array<{ id: string; name: string }>
   staffRoles: Array<{ id: string; name: string }>
-  members: Array<{ sub: string; fullName: string }>
+  members: Array<{ sub: string; fullName: string; username: string | null }>
 
   candidateRelated: Array<{ id: string; title: string }>
 }
@@ -142,7 +142,11 @@ export async function getAdminVideoEditorOptions(
         .from(staffRoles)
         .orderBy(asc(staffRoles.displayOrder), asc(staffRoles.name)),
       executor
-        .select({ sub: memberCache.sub, fullName: memberCache.fullName })
+        .select({
+          sub: memberCache.sub,
+          fullName: memberCache.fullName,
+          username: memberCache.username,
+        })
         .from(memberCache)
         .where(isNull(memberCache.archivedAt))
         .orderBy(asc(memberCache.fullName))

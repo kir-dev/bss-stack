@@ -33,7 +33,12 @@ import { StaffListEditor } from '#/components/admin/StaffListEditor.tsx'
 import { VideoVisibility } from '#/components/admin/VideoVisibility.tsx'
 import { postJson } from '#/lib/admin-api.ts'
 import { VISIBILITY_OPTIONS, videoStatusLabel } from '#/lib/admin-labels.ts'
-import { formatAdminDateTimeHu } from '#/lib/format-date.ts'
+import {
+  budapestDatetimeLocalToIso,
+  formatAdminDateTimeHu,
+  toBudapestDatetimeLocal,
+} from '#/lib/format-date.ts'
+import { matchCrew, parseVideoLink } from '#/lib/video-link.ts'
 import { videoAssetUrls } from '#/lib/video-media.ts'
 import {
   normalizeYoutubeVideoId,
@@ -46,6 +51,7 @@ import {
 } from '#/lib/song-list.ts'
 import type { SearchSelectOption } from '#/components/admin/SearchSelect.tsx'
 import type { SongEntry } from '#/lib/song-list.ts'
+import type { CrewMatch } from '#/lib/video-link.ts'
 import type { VideoMediaSourceKind } from '#/lib/video-media.ts'
 import type { AdminVideoDetail } from '#/server/admin/video-detail.ts'
 
@@ -68,6 +74,9 @@ const loadAdminVideoEditor = createServerFn({ method: 'GET' })
   })
 
 export const Route = createFileRoute('/admin/videos/$id')({
+  validateSearch: (search: Record<string, unknown>): { data?: string } => ({
+    data: typeof search['data'] === 'string' ? search['data'] : undefined,
+  }),
   loader: ({ params, context }) => {
     // A malformed id can't match any row; the server function would reject it.
     if (!isUuid(params.id)) {
@@ -119,31 +128,26 @@ function formFromDetail(detail: AdminVideoDetail): EditorForm {
     eventId: detail.eventId ?? '',
     recordedAt: detail.recordedAt ?? '',
     publishedAtLocal:
-      detail.publishedAt !== null ? toDatetimeLocal(detail.publishedAt) : '',
+      detail.publishedAt !== null
+        ? toBudapestDatetimeLocal(detail.publishedAt)
+        : '',
   }
-}
-
-function toDatetimeLocal(date: Date): string {
-  // Local time in Europe/Budapest for the datetime-local field.
-  const formatter = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Europe/Budapest',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-  return formatter.format(date).replace('T', 'T')
 }
 
 function AdminVideoEditorPage() {
   const { id } = Route.useParams()
+  const { data } = Route.useSearch()
   const queryClient = useQueryClient()
   const editorQuery = useQuery({
     queryKey: ['admin-video-editor', id],
     queryFn: () => loadAdminVideoEditor({ data: { id } }),
+    // A newer version remounts the editor, which would drop unsaved changes.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const { adminViewer } = Route.useRouteContext()
+  // Kept here because a reload remounts the editor.
+  const [message, setMessage] = useState<string | null>(null)
 
   if (editorQuery.isPending) {
     return <LoadingState />
@@ -170,6 +174,13 @@ function AdminVideoEditorPage() {
       options={payload.options}
       mediaHost={payload.mediaHost}
       isLeadership={adminViewer.level === 'leadership'}
+      crewMatch={matchCrew(
+        parseVideoLink(data)?.crew ?? [],
+        payload.options.staffRoles,
+        payload.options.members,
+      )}
+      message={message}
+      setMessage={setMessage}
       onReload={() =>
         queryClient.invalidateQueries({ queryKey: ['admin-video-editor', id] })
       }
@@ -182,12 +193,19 @@ function VideoEditor({
   options,
   mediaHost,
   isLeadership,
+  crewMatch,
+  message,
+  setMessage,
   onReload,
 }: {
   detail: AdminVideoDetail
   options: Awaited<ReturnType<typeof getAdminVideoEditorOptions>>
   mediaHost: string
   isLeadership: boolean
+  /** The crew from the request manager link, empty without one. */
+  crewMatch: CrewMatch
+  message: string | null
+  setMessage: (message: string | null) => void
   onReload: () => Promise<unknown>
 }) {
   const [form, setForm] = useState<EditorForm>(() => formFromDetail(detail))
@@ -197,7 +215,11 @@ function VideoEditor({
   const [tagIds, setTagIds] = useState<string[]>(detail.tagIds)
   const [staff, setStaff] = useState<
     Array<{ roleId: string; memberSub: string }>
-  >(detail.staffAssignments)
+  >(
+    detail.status === 'draft' && detail.staffAssignments.length === 0
+      ? crewMatch.assignments
+      : detail.staffAssignments,
+  )
   const [relatedIds, setRelatedIds] = useState<string[]>(detail.relatedVideoIds)
 
   const [savedFormSnapshot, setSavedFormSnapshot] = useState(() =>
@@ -214,8 +236,9 @@ function VideoEditor({
   )
 
   const [busy, setBusy] = useState(false)
+  // The reload after publishing would drop anything typed meanwhile.
+  const [publishing, setPublishing] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
-  const [message, setMessage] = useState<string | null>(null)
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
 
@@ -345,17 +368,17 @@ function VideoEditor({
         publishedAt:
           form.publishedAtLocal === ''
             ? null
-            : new Date(`${form.publishedAtLocal}:00+02:00`).toISOString(),
+            : budapestDatetimeLocalToIso(form.publishedAtLocal),
       },
       successMessage,
     )
   }
 
   /**
-   * The bottom save button saves every section with unsaved changes, asking
-   * first when more than one section is affected.
+   * Saves every section with unsaved changes, asking first when more than one
+   * section is affected. False when that was declined or a save failed.
    */
-  async function saveAll() {
+  async function saveAll(): Promise<boolean> {
     // Basic fields go last: their save may return warnings, which should be
     // the message left on screen.
     const pending = [
@@ -364,7 +387,7 @@ function VideoEditor({
       { dirty: relatedDirty, label: 'kapcsolódó videók', save: saveRelated },
       { dirty: formDirty, label: 'alapadatok', save: saveDraft },
     ].filter((item) => item.dirty)
-    if (pending.length === 0) return
+    if (pending.length === 0) return true
     if (pending.length > 1) {
       const labels = pending.map((item) => item.label).join(', ')
       if (
@@ -372,7 +395,7 @@ function VideoEditor({
           `Több helyen is van mentetlen változás (${labels}). Mindet elmented?`,
         )
       ) {
-        return
+        return false
       }
     }
     for (const [index, item] of pending.entries()) {
@@ -380,20 +403,18 @@ function VideoEditor({
       const saved = await item.save(
         isLast && pending.length > 1 ? 'Minden változás elmentve.' : undefined,
       )
-      if (!saved) return
+      if (!saved) return false
     }
+    return true
   }
 
   async function publish() {
-    const saved = await saveCore()
-    if (!saved) return
-    await call('publish', {}, 'Videó publikálva.')
-  }
-
-  /** Save the fields before publishing so the status change works on fresh data. */
-  async function saveCore(): Promise<boolean> {
-    if (!isDirty) return true
-    return saveDraft()
+    setPublishing(true)
+    const published =
+      (await saveAll()) && (await call('publish', {}, 'Videó publikálva.'))
+    // The server sets the status and the upload date.
+    if (published) await onReload()
+    setPublishing(false)
   }
 
   async function archiveAction() {
@@ -423,7 +444,7 @@ function VideoEditor({
   const statusLabel = videoStatusLabel(detail.status)
 
   return (
-    <main className="flex w-full flex-col gap-6">
+    <main className="flex w-full flex-col gap-6" inert={publishing}>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-(--bss-text)">{detail.title}</h1>
         <span className="rounded bg-(--nav-search-bg) px-2 py-1 text-xs font-bold text-(--bss-text-secondary)">
@@ -460,6 +481,13 @@ function VideoEditor({
       )}
       {problems.length > 0 && <ValidationProblems problems={problems} />}
       {message !== null && <FormMessage>{message}</FormMessage>}
+      {crewMatch.unmatched.length > 0 && (
+        <WarningList
+          warnings={[
+            `Nem sikerült mindenkit automatikusan felvenni a stáblistára. Kézzel add hozzá: ${crewMatch.unmatched.join(', ')}`,
+          ]}
+        />
+      )}
 
       <section className="flex flex-col gap-4 rounded border border-(--nav-border-b) p-4">
         <h2 className="font-bold text-(--bss-text)">Alapadatok</h2>

@@ -1,4 +1,5 @@
 import { eq, inArray, or } from 'drizzle-orm'
+import { normalizeCatalogName } from '#/lib/catalog-name.ts'
 import type { Clock } from '#/lib/clock.ts'
 import { systemClock } from '#/lib/clock.ts'
 import {
@@ -10,7 +11,6 @@ import {
   videoTags,
   videos,
 } from '#/db/schema.ts'
-import { normalizeCatalogName } from '#/server/catalog/names.ts'
 import type { Executor } from '#/server/shared/db-executor.ts'
 import { SYSTEM_ACTOR, writeAudit } from '#/server/shared/write.ts'
 import type { SeedFile } from './schema.ts'

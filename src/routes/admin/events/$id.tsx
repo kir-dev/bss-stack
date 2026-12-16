@@ -74,8 +74,11 @@ function AdminEventEditorPage() {
   const editorQuery = useQuery({
     queryKey: ['admin-event-editor', id],
     queryFn: () => loadAdminEventEditor({ data: { id } }),
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
   const { adminViewer } = Route.useRouteContext()
+  const [message, setMessage] = useState<string | null>(null)
 
   if (editorQuery.isPending) {
     return <LoadingState />
@@ -102,6 +105,8 @@ function AdminEventEditorPage() {
       options={options}
       mediaAllowedHosts={editorQuery.data.mediaAllowedHosts}
       isLeadership={adminViewer.level === 'leadership'}
+      message={message}
+      setMessage={setMessage}
       onReload={() =>
         queryClient.invalidateQueries({ queryKey: ['admin-event-editor', id] })
       }
@@ -114,12 +119,16 @@ function EventEditor({
   options,
   mediaAllowedHosts,
   isLeadership,
+  message,
+  setMessage,
   onReload,
 }: {
   detail: AdminEventDetail
   options: AdminEventEditorOptions
   mediaAllowedHosts: string[]
   isLeadership: boolean
+  message: string | null
+  setMessage: (message: string | null) => void
   onReload: () => Promise<unknown>
 }) {
   const navigate = useNavigate()
@@ -138,8 +147,8 @@ function EventEditor({
     Array<{ roleId: string; memberSub: string }>
   >(detail.staffAssignments)
   const [busy, setBusy] = useState(false)
+  const [publishing, setPublishing] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
-  const [message, setMessage] = useState<string | null>(null)
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
 
@@ -256,8 +265,8 @@ function EventEditor({
     return call('staff', { assignments: staff }, successMessage)
   }
 
-  /** The bottom save button saves every section with unsaved changes. */
-  async function saveAll() {
+  /** Saves every section with unsaved changes. False when a save failed. */
+  async function saveAll(): Promise<boolean> {
     const pending = [
       { dirty: staffDirty, save: saveStaff },
       { dirty: formDirty, save: saveDraft },
@@ -267,13 +276,17 @@ function EventEditor({
       const saved = await item.save(
         isLast && pending.length > 1 ? 'Minden változás elmentve.' : undefined,
       )
-      if (!saved) return
+      if (!saved) return false
     }
+    return true
   }
 
   async function publish() {
-    if (formDirty && !(await saveDraft())) return
-    await call('publish', {}, 'Esemény publikálva.')
+    setPublishing(true)
+    const published =
+      (await saveAll()) && (await call('publish', {}, 'Esemény publikálva.'))
+    if (published) await onReload()
+    setPublishing(false)
   }
 
   async function deletePermanently() {
@@ -281,7 +294,7 @@ function EventEditor({
   }
 
   return (
-    <main className="flex w-full flex-col gap-6">
+    <main className="flex w-full flex-col gap-6" inert={publishing}>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-(--bss-text)">{detail.title}</h1>
         <span className="rounded bg-(--nav-search-bg) px-2 py-1 text-xs font-bold text-(--bss-text-secondary)">
