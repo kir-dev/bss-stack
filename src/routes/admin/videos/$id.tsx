@@ -892,6 +892,7 @@ function RelatedSection({
             options={remaining}
             placeholder="Válassz videót…"
             searchPlaceholder="Videó keresése cím szerint…"
+            maxVisible={50}
           />
         </div>
         <AdminSecondaryButton
