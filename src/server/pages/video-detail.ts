@@ -11,7 +11,10 @@ import {
 } from '#/db/schema.ts'
 import type { Executor } from '#/server/shared/db-executor.ts'
 import { visibleVideoCondition } from '#/server/videos/visibility.ts'
-import { getRelatedVideos } from '#/server/videos/related.ts'
+import {
+  getRelatedVideos,
+  getSuggestedVideos,
+} from '#/server/videos/related.ts'
 import { videoAssetUrls } from '#/server/media/video-media.ts'
 
 export interface VideoDetailStaffEntry {
@@ -53,6 +56,7 @@ export interface VideoDetail {
   tags: Array<{ name: string }>
   staff: Array<VideoDetailStaffEntry>
   relatedVideos: Array<RelatedVideoItem>
+  suggestedVideos: Array<RelatedVideoItem>
 }
 
 export async function getVideoDetail(
@@ -117,6 +121,12 @@ export async function getVideoDetail(
       ),
     getRelatedVideos(executor, viewer, video.id),
   ])
+  const suggested = await getSuggestedVideos(
+    executor,
+    viewer,
+    video,
+    related.map((item) => item.id),
+  )
 
   const staffByRole = new Map<string, VideoDetailStaffEntry>()
   for (const row of staffRows) {
@@ -150,15 +160,18 @@ export async function getVideoDetail(
     event: eventRow?.at(0) ?? null,
     tags: tagRows,
     staff: [...staffByRole.values()],
-    relatedVideos: related.map((item) => {
-      const { thumbnailUrl, keyframeUrl } = videoAssetUrls(item)
-      return {
-        id: item.id,
-        slug: item.slug,
-        title: item.title,
-        thumbnailUrl,
-        keyframeUrl,
-      }
-    }),
+    relatedVideos: related.map(relatedVideoItem),
+    suggestedVideos: suggested.map(relatedVideoItem),
+  }
+}
+
+function relatedVideoItem(video: typeof videos.$inferSelect): RelatedVideoItem {
+  const { thumbnailUrl, keyframeUrl } = videoAssetUrls(video)
+  return {
+    id: video.id,
+    slug: video.slug,
+    title: video.title,
+    thumbnailUrl,
+    keyframeUrl,
   }
 }

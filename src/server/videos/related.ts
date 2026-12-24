@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm'
+import type { AnyColumn, SQL } from 'drizzle-orm'
 import type { Viewer } from '#/server/auth/viewer.ts'
 import { ForbiddenError } from '#/server/auth/guards.ts'
 import { can } from '#/server/auth/policy.ts'
@@ -14,8 +15,10 @@ import { systemClock } from '#/lib/clock.ts'
 import type { Clock } from '#/lib/clock.ts'
 import type { Executor } from '#/server/shared/db-executor.ts'
 
-export const RELATED_VIDEO_LIMIT = 5
+const AUTOMATIC_LIMIT = 6
+const TITLE_SIMILARITY_THRESHOLD = 0.3
 
+/** The manual list as it was set, or else the newest videos of the same event. */
 export async function getRelatedVideos(
   executor: Executor,
   viewer: Viewer,
@@ -47,51 +50,85 @@ export async function getRelatedVideos(
     return manual.map((row) => row.video)
   }
 
-  if (current.eventId !== null) {
-    const sameEvent = await executor
-      .select()
-      .from(videos)
-      .where(
-        and(
-          eq(videos.status, 'published'),
-          eq(videos.eventId, current.eventId),
-          ne(videos.id, videoId),
-          visibleVideoCondition(viewer),
-        ),
-      )
-      .orderBy(desc(videos.publishedAt), desc(videos.id))
-      .limit(RELATED_VIDEO_LIMIT)
-    return sameEvent
-  }
-
-  const currentTagRows = await executor
-    .select({ tagId: videoTags.tagId })
-    .from(videoTags)
-    .where(eq(videoTags.videoId, videoId))
-  const tagIds = currentTagRows.map((row) => row.tagId)
-  if (tagIds.length === 0) {
+  if (current.eventId === null) {
     return []
   }
-
-  const sharedTagScored = await executor
-    .select({
-      video: videos,
-      commonCount: sql<number>`count(*)::int`,
-    })
+  return executor
+    .select()
     .from(videos)
-    .innerJoin(videoTags, eq(videoTags.videoId, videos.id))
     .where(
       and(
-        inArray(videoTags.tagId, tagIds),
         eq(videos.status, 'published'),
+        eq(videos.eventId, current.eventId),
         ne(videos.id, videoId),
         visibleVideoCondition(viewer),
       ),
     )
-    .groupBy(videos.id)
-    .orderBy(sql`count(*) desc`, desc(videos.publishedAt), desc(videos.id))
-    .limit(RELATED_VIDEO_LIMIT)
-  return sharedTagScored.map((row) => row.video)
+    .orderBy(desc(videos.publishedAt), desc(videos.id))
+    .limit(AUTOMATIC_LIMIT)
+}
+
+// Digits are dropped so that years don't make unrelated titles similar.
+function comparableTitle(title: AnyColumn | string): SQL {
+  return sql`regexp_replace(bss_norm(${title}), '[0-9]+', '', 'g')`
+}
+
+/**
+ * Videos from outside the current video's event: similar titles first (parts
+ * of a series are linked only by their title), then the most shared tags, then
+ * the closest recording date.
+ */
+export async function getSuggestedVideos(
+  executor: Executor,
+  viewer: Viewer,
+  current: Pick<
+    typeof videos.$inferSelect,
+    'id' | 'title' | 'eventId' | 'recordedAt'
+  >,
+  excludedIds: readonly string[],
+): Promise<Array<typeof videos.$inferSelect>> {
+  const sharedTags = executor
+    .select({
+      videoId: videoTags.videoId,
+      count: sql<number>`count(*)`.as('shared_tag_count'),
+    })
+    .from(videoTags)
+    .where(
+      inArray(
+        videoTags.tagId,
+        executor
+          .select({ tagId: videoTags.tagId })
+          .from(videoTags)
+          .where(eq(videoTags.videoId, current.id)),
+      ),
+    )
+    .groupBy(videoTags.videoId)
+    .as('shared_tags')
+  const similarity = sql`similarity(${comparableTitle(videos.title)}, ${comparableTitle(current.title)})`
+
+  const rows = await executor
+    .select({ video: videos })
+    .from(videos)
+    .leftJoin(sharedTags, eq(sharedTags.videoId, videos.id))
+    .where(
+      and(
+        eq(videos.status, 'published'),
+        visibleVideoCondition(viewer),
+        notInArray(videos.id, [current.id, ...excludedIds]),
+        current.eventId === null
+          ? undefined
+          : sql`${videos.eventId} is distinct from ${current.eventId}`,
+      ),
+    )
+    .orderBy(
+      sql`case when ${similarity} >= ${TITLE_SIMILARITY_THRESHOLD}::real then ${similarity} else 0 end desc`,
+      sql`coalesce(${sharedTags.count}, 0) desc`,
+      sql`abs(${videos.recordedAt} - ${current.recordedAt}::date) nulls last`,
+      desc(videos.publishedAt),
+      desc(videos.id),
+    )
+    .limit(AUTOMATIC_LIMIT)
+  return rows.map((row) => row.video)
 }
 
 /**
