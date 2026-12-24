@@ -23,10 +23,13 @@ import { fetchViewerState } from '#/server/pages/viewer-fn.ts'
 import { pageHead } from '#/lib/seo.ts'
 import type { PageSeoImage } from '#/lib/seo.ts'
 import { probePngSize } from '#/server/media/image-size.ts'
-import type { VideoDetail } from '#/server/pages/video-detail.ts'
+import type {
+  RelatedVideoItem,
+  VideoDetail,
+} from '#/server/pages/video-detail.ts'
 import { YOUTUBE_KEYFRAME_SIZE } from '#/lib/video-media.ts'
 
-// Matches the "További videók" grid inside the max-w-5xl content column.
+// Matches the `VideoGridSection` grid inside the max-w-5xl content column.
 const RELATED_THUMBNAIL_SIZES =
   '(min-width: 1024px) 307px, (min-width: 420px) calc((100vw - 4rem) / 2), calc(100vw - 2rem)'
 
@@ -286,34 +289,61 @@ function VideoDetailPage() {
           </section>
         )}
 
-        {detail.relatedVideos.length > 0 && (
-          <section className="mt-10">
-            <h2 className="text-3xl font-bold text-(--videos-video-title) sm:text-4xl">
-              További videók
-            </h2>
-            <div className="mt-5 grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 sm:gap-5 lg:grid-cols-3">
-              {detail.relatedVideos.map((related) => (
-                <Link
-                  key={related.id}
-                  to="/videos/$slug"
-                  params={{ slug: related.slug }}
-                  className="group card-surface hover-lift block shadow-[0px_2px_6px_0_rgba(0,0,0,0.25)]"
-                >
-                  <Thumbnail
-                    src={related.thumbnailUrl}
-                    largeSrc={related.keyframeUrl}
-                    sizes={RELATED_THUMBNAIL_SIZES}
-                    alt={related.title}
-                  />
-                  <span className="block truncate px-2 py-1 text-(--bss-text-secondary) group-hover:text-(--orange)">
-                    {related.title}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
+        <VideoGridSection
+          title="Kapcsolódó videók"
+          videos={detail.relatedVideos}
+        />
+        <VideoGridSection
+          title="Ez is érdekelhet"
+          videos={detail.suggestedVideos}
+        />
       </div>
     </main>
+  )
+}
+
+function VideoGridSection({
+  title,
+  videos,
+}: {
+  title: string
+  videos: Array<RelatedVideoItem>
+}) {
+  if (videos.length === 0) {
+    return null
+  }
+  return (
+    <section className="mt-10">
+      <h2 className="text-3xl font-bold text-(--videos-video-title) sm:text-4xl">
+        {title}
+      </h2>
+      <div className="mt-5 grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+        {videos.map((video) => (
+          <Link
+            key={video.id}
+            to="/videos/$slug"
+            params={{ slug: video.slug }}
+            className="group card-surface hover-lift block shadow-[0px_2px_6px_0_rgba(0,0,0,0.25)]"
+          >
+            <Thumbnail
+              src={video.thumbnailUrl}
+              largeSrc={video.keyframeUrl}
+              sizes={RELATED_THUMBNAIL_SIZES}
+              alt={video.title}
+            />
+            <div className="px-2 py-1">
+              <span className="line-clamp-2 text-(--bss-text-secondary) group-hover:text-(--orange)">
+                {video.title}
+              </span>
+              {video.recordedAt !== null && (
+                <span className="block text-xs text-(--bss-text-secondary)">
+                  {formatCalendarDateHu(video.recordedAt)}
+                </span>
+              )}
+            </div>
+          </Link>
+        ))}
+      </div>
+    </section>
   )
 }

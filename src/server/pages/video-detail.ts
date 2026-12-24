@@ -28,6 +28,7 @@ export interface RelatedVideoItem {
   id: string
   slug: string
   title: string
+  recordedAt: string | null
   thumbnailUrl: string | null
   keyframeUrl: string | null
 }
@@ -171,6 +172,7 @@ function relatedVideoItem(video: typeof videos.$inferSelect): RelatedVideoItem {
     id: video.id,
     slug: video.slug,
     title: video.title,
+    recordedAt: video.recordedAt,
     thumbnailUrl,
     keyframeUrl,
   }
