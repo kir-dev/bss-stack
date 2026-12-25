@@ -301,6 +301,14 @@ describe.skipIf(!hasTestDatabase)('BSS-015: kapcsolódó videók', () => {
       title: 'Qpa 2014',
       recordedAt: '2014-10-01',
     })
+    const tag = await seedTag(db, 'koncert')
+    await linkTag(db, main.id, tag)
+    const sharedTag = await insertPublished(db, {
+      slug: 'kozos-cimke',
+      title: 'Kirándulás',
+      recordedAt: '1990-01-01',
+    })
+    await linkTag(db, sharedTag.id, tag)
     await insertPublished(db, {
       slug: 'azonos-ev',
       title: 'Foci 2014',
@@ -315,6 +323,7 @@ describe.skipIf(!hasTestDatabase)('BSS-015: kapcsolódó videók', () => {
     const suggested = await getSuggestedVideos(db, memberViewer, main, [])
     expect(suggested.map((v) => v.slug)).toEqual([
       'azonos-sorozat',
+      'kozos-cimke',
       'azonos-ev',
     ])
   })

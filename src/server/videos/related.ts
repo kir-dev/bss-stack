@@ -18,7 +18,6 @@ import type { Executor } from '#/server/shared/db-executor.ts'
 const AUTOMATIC_LIMIT = 6
 const TITLE_SIMILARITY_THRESHOLD = 0.3
 
-/** The manual list as it was set, or else the newest videos of the same event. */
 export async function getRelatedVideos(
   executor: Executor,
   viewer: Viewer,
@@ -73,11 +72,7 @@ function comparableTitle(title: AnyColumn | string): SQL {
   return sql`regexp_replace(bss_norm(${title}), '[0-9]+', '', 'g')`
 }
 
-/**
- * Videos from outside the current video's event: similar titles first (parts
- * of a series are linked only by their title), then the most shared tags, then
- * the closest recording date.
- */
+/** Titles rank first because nothing else links the parts of a series. */
 export async function getSuggestedVideos(
   executor: Executor,
   viewer: Viewer,
