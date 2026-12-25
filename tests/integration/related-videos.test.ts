@@ -2,8 +2,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import {
   getRelatedVideos,
+  getSuggestedVideos,
   setManualRelatedVideos,
-  RELATED_VIDEO_LIMIT,
 } from '#/server/videos/related.ts'
 import { createVideoDraft } from '#/server/videos/domain.ts'
 import { ForbiddenError } from '#/server/auth/guards.ts'
@@ -143,7 +143,6 @@ describe.skipIf(!hasTestDatabase)('BSS-015: kapcsolódó videók', () => {
 
       const related = await getRelatedVideos(db, memberViewer, main.id)
       expect(related.map((v) => v.slug)).toEqual(['man-b', 'man-a'])
-      void RELATED_VIDEO_LIMIT
     } finally {
       mock.restore()
     }
@@ -193,7 +192,7 @@ describe.skipIf(!hasTestDatabase)('BSS-015: kapcsolódó videók', () => {
     }
   })
 
-  it('azonos esemény öt legutóbb publikált videója; önmaga nem szerepel', async () => {
+  it('azonos esemény hat legutóbb publikált videója; önmaga nem szerepel', async () => {
     const db = await setupDb()
     const eventRows = await db
       .insert(events)
@@ -212,7 +211,7 @@ describe.skipIf(!hasTestDatabase)('BSS-015: kapcsolódó videók', () => {
       eventId,
       publishedAt: new Date('2026-05-10T10:00:00Z'),
     })
-    for (let i = 1; i <= 6; i += 1) {
+    for (let i = 1; i <= 7; i += 1) {
       await insertPublished(db, {
         slug: `esemeny-v${i}`,
         title: `V${i}`,
@@ -224,57 +223,149 @@ describe.skipIf(!hasTestDatabase)('BSS-015: kapcsolódó videók', () => {
     }
 
     const related = await getRelatedVideos(db, memberViewer, main.id)
-    expect(related).toHaveLength(5)
+    expect(related).toHaveLength(6)
     expect(related.map((v) => v.slug)).not.toContain('esemeny-fo')
     // A legfrissebb előre:
-    expect(related[0]?.slug).toBe('esemeny-v6')
-    expect(related[4]?.slug).toBe('esemeny-v2')
+    expect(related[0]?.slug).toBe('esemeny-v7')
+    expect(related[5]?.slug).toBe('esemeny-v2')
   })
 
-  it('esemény nélkül közös címkék pontoznak: több közös erősebb, egyezésnél publishedAt dönt', async () => {
+  it('esemény és manuális lista nélkül nincs kapcsolódó videó, közös címkével sem', async () => {
+    const db = await setupDb()
+    const tag = await seedTag(db, 'koncert')
+    const main = await insertPublished(db, { slug: 'magaban', title: 'Fő' })
+    const other = await insertPublished(db, { slug: 'masik', title: 'Másik' })
+    await linkTag(db, main.id, tag)
+    await linkTag(db, other.id, tag)
+
+    expect(await getRelatedVideos(db, memberViewer, main.id)).toEqual([])
+  })
+
+  it('ajánlás: hasonló cím, majd közös címkék, majd a legközelebbi felvétel', async () => {
     const db = await setupDb()
     const t1 = await seedTag(db, 'tabor')
     const t2 = await seedTag(db, 'koncert')
-
-    const main = await insertPublished(db, { slug: 'cimke-fo', title: 'Fő' })
+    const main = await insertPublished(db, {
+      slug: 'fo',
+      title: 'Szobakommandó 2014 - eSport',
+      recordedAt: '2014-05-01',
+    })
     await linkTag(db, main.id, t1)
     await linkTag(db, main.id, t2)
 
-    const twoCommon = await insertPublished(db, {
-      slug: 'ketto-kozos',
-      title: 'Kettő',
-      publishedAt: new Date('2026-01-01T10:00:00Z'),
+    await insertPublished(db, {
+      slug: 'sorozat',
+      title: 'Szobakommandó 2022 - Zene',
+      recordedAt: '2022-03-29',
     })
-    await linkTag(db, twoCommon.id, t1)
-    await linkTag(db, twoCommon.id, t2)
-
-    const oneCommonNewer = await insertPublished(db, {
-      slug: 'egy-kozos-uj',
-      title: 'Egy új',
-      publishedAt: new Date('2026-03-01T10:00:00Z'),
+    const twoTags = await insertPublished(db, {
+      slug: 'ket-cimke',
+      title: 'Kirándulás',
+      recordedAt: '1990-01-01',
     })
-    await linkTag(db, oneCommonNewer.id, t1)
-
-    const oneCommonOlder = await insertPublished(db, {
-      slug: 'egy-kozos-regi',
-      title: 'Egy régi',
-      publishedAt: new Date('2025-01-01T10:00:00Z'),
+    await linkTag(db, twoTags.id, t1)
+    await linkTag(db, twoTags.id, t2)
+    const oneTag = await insertPublished(db, {
+      slug: 'egy-cimke',
+      title: 'Beköltözés',
+      recordedAt: '2014-05-02',
     })
-    await linkTag(db, oneCommonOlder.id, t1)
-
-    const noCommon = await insertPublished(db, {
-      slug: 'nincs-kozos',
-      title: 'Nincs',
+    await linkTag(db, oneTag.id, t1)
+    await insertPublished(db, {
+      slug: 'tavoli',
+      title: 'Fánkevés',
+      recordedAt: '2020-01-01',
     })
+    await insertPublished(db, {
+      slug: 'kozeli',
+      title: 'Lépcsőfutás',
+      recordedAt: '2014-06-01',
+    })
+    await insertPublished(db, { slug: 'datum-nelkul', title: 'Csocsó' })
 
-    const related = await getRelatedVideos(db, memberViewer, main.id)
-    expect(related.map((v) => v.slug)).toEqual([
-      'ketto-kozos',
-      'egy-kozos-uj',
-      'egy-kozos-regi',
+    const suggested = await getSuggestedVideos(db, memberViewer, main, [])
+    expect(suggested.map((v) => v.slug)).toEqual([
+      'sorozat',
+      'ket-cimke',
+      'egy-cimke',
+      'kozeli',
+      'tavoli',
+      'datum-nelkul',
     ])
-    expect(related.map((v) => v.id)).not.toContain(noCommon.id)
-    expect(related.map((v) => v.id)).not.toContain(main.id)
+  })
+
+  it('ajánlás: a csak évszámban egyező cím nem számít hasonlónak', async () => {
+    const db = await setupDb()
+    const main = await insertPublished(db, {
+      slug: 'fo',
+      title: 'Qpa 2014',
+      recordedAt: '2014-10-01',
+    })
+    const tag = await seedTag(db, 'koncert')
+    await linkTag(db, main.id, tag)
+    const sharedTag = await insertPublished(db, {
+      slug: 'kozos-cimke',
+      title: 'Kirándulás',
+      recordedAt: '1990-01-01',
+    })
+    await linkTag(db, sharedTag.id, tag)
+    await insertPublished(db, {
+      slug: 'azonos-ev',
+      title: 'Foci 2014',
+      recordedAt: '2014-01-01',
+    })
+    await insertPublished(db, {
+      slug: 'azonos-sorozat',
+      title: 'Qpa 2025',
+      recordedAt: '2025-10-01',
+    })
+
+    const suggested = await getSuggestedVideos(db, memberViewer, main, [])
+    expect(suggested.map((v) => v.slug)).toEqual([
+      'azonos-sorozat',
+      'kozos-cimke',
+      'azonos-ev',
+    ])
+  })
+
+  it('ajánlás: kihagyja a kizárt, az azonos eseményhez tartozó és a nem látható videókat', async () => {
+    const db = await setupDb()
+    const eventRows = await db
+      .insert(events)
+      .values({ slug: 'qpa', title: 'Qpa', startDate: '2026-04-01' })
+      .returning()
+    const eventId = eventRows.at(0)?.id
+    if (eventId === undefined) throw new Error('seed failed')
+    const main = await insertPublished(db, {
+      slug: 'fo',
+      title: 'Qpa - Sportnap',
+      eventId,
+    })
+    await insertPublished(db, {
+      slug: 'azonos-esemeny',
+      title: 'Qpa - Mátrix',
+      eventId,
+    })
+    const excluded = await insertPublished(db, {
+      slug: 'kizart',
+      title: 'Qpa - Foci',
+    })
+    await insertPublished(db, {
+      slug: 'bss-only',
+      title: 'Qpa - Belső',
+      visibility: 'bss',
+    })
+    await insertPublished(db, {
+      slug: 'piszkozat',
+      title: 'Qpa - Piszkozat',
+      status: 'draft',
+    })
+    await insertPublished(db, { slug: 'marad', title: 'Qpa - Reggel' })
+
+    const suggested = await getSuggestedVideos(db, anonymousViewer, main, [
+      excluded.id,
+    ])
+    expect(suggested.map((v) => v.slug)).toEqual(['marad'])
   })
 
   it('a megjelenítés a néző jogosultsága szerint szűr — korlátozott videó nem szivárog', async () => {
