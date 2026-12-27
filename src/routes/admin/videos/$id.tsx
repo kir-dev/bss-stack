@@ -823,9 +823,14 @@ function RelatedSection({
   return (
     <section className="flex flex-col gap-3 rounded border border-(--nav-border-b) p-4">
       <h2 className="font-bold text-(--bss-text)">Kapcsolódó videók</h2>
+      <p className="rounded border border-(--orange) bg-(--nav-search-bg) p-3 text-sm">
+        BSTV-adásnál ide kerüljenek az adásban szereplő videók.
+      </p>
       <p className="text-xs text-(--bss-text-secondary)">
-        Ha itt üresen hagyod, automatikus ajánlás jelenik meg (azonos esemény,
-        majd közös címkék). Csak publikált videó választható, sorrendben.
+        A „Kapcsolódó videók” blokkban csak az itt megadott videók jelennek meg,
+        ebben a sorrendben. Ha üresen hagyod, az azonos esemény videói jelennek
+        meg. Az „Ez is érdekelhet” blokk mindig automatikus. Csak publikált
+        videó választható.
       </p>
       {selectedIds.length === 0 ? (
         <p className="text-sm text-(--bss-text-secondary)">

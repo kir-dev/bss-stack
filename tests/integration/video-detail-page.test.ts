@@ -192,6 +192,24 @@ describe.skipIf(!hasTestDatabase)('BSS-021: videórészlet', () => {
       'lathato-kapcs',
     ])
   })
+
+  it('az ajánlott videók között nincs kapcsolódó és nem látható videó', async () => {
+    const db = await setupDb()
+    const main = await seedVideo(db, { slug: 'fo-video' })
+    const related = await seedVideo(db, { slug: 'kapcsolodo' })
+    await seedVideo(db, { slug: 'ajanlott', recordedAt: '2026-01-02' })
+    await seedVideo(db, { slug: 'rejtett', visibility: 'bss' })
+    await db
+      .insert(relatedVideos)
+      .values({ videoId: main.id, relatedVideoId: related.id, position: 1 })
+    const detail = await getVideoDetail(db, anonymous, 'fo-video')
+    expect(
+      detail?.suggestedVideos.map(({ slug, recordedAt }) => ({
+        slug,
+        recordedAt,
+      })),
+    ).toEqual([{ slug: 'ajanlott', recordedAt: '2026-01-02' }])
+  })
 })
 
 describe.skipIf(!hasTestDatabase)(
