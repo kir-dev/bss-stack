@@ -10,6 +10,7 @@ import type {
   VideoEncodingGroup,
   VideoMediaSourceKind,
 } from '#/lib/video-media.ts'
+import { parseRoleSearchQuery } from '#/lib/search-query.ts'
 
 export const MIN_QUERY_LENGTH = 2
 const TRIGRAM_THRESHOLD = 0.3
@@ -66,6 +67,15 @@ function visibilitySql(viewer: Viewer): string {
   return "(v.visibility = 'public')"
 }
 
+/**
+ * Hungarian-safe lowercase, accent-folded, whitespace-collapsed normalization.
+ * Uses a 9-to-9 Hungarian translate map instead of bss_norm (whose pre-existing
+ * translate string has a length mismatch on 'ő').
+ */
+function roleNormSql(expr: SQL): SQL {
+  return sql`regexp_replace(trim(translate(lower(coalesce(${expr}, '')), 'áéíóöőúüűÁÉÍÓÖŐÚÜŰ', 'aeiooouuuaeiooouuu')), '\\s+', ' ', 'g')`
+}
+
 export interface SearchOptions {
   /** Hit limit per type; the popover uses five, the All tab ten. */
   limitPerType?: number
@@ -83,6 +93,16 @@ export async function search(
   }
   const limit = options.limitPerType ?? 5
 
+  const roleQuery = parseRoleSearchQuery(query)
+  if (roleQuery !== null) {
+    const [videos, events, members] = await Promise.all([
+      searchVideosByRoleRaw(executor, viewer, roleQuery, limit),
+      searchEventsByRoleRaw(executor, roleQuery, limit),
+      searchMembersByRoleRaw(executor, viewer, roleQuery, limit),
+    ])
+    return { videos, events, members, tags: [] }
+  }
+
   const [videos, events, members, tags] = await Promise.all([
     searchVideosRaw(executor, viewer, query, limit),
     searchEventsRaw(executor, query, limit),
@@ -91,6 +111,119 @@ export async function search(
   ])
 
   return { videos, events, members, tags }
+}
+
+// ---------------------------------------------------------------------------
+// Role operator search (`szerep:<role>`)
+// ---------------------------------------------------------------------------
+
+async function searchVideosByRoleRaw(
+  executor: Executor,
+  viewer: Viewer,
+  roleQuery: string,
+  limit: number,
+): Promise<Array<SearchScoredRow<VideoHit>>> {
+  const rows = await executor.execute(sql`
+    select v.id, v.slug, v.title, v.published_at as "publishedAt",
+      v.encoding_group as "encodingGroup", v.base_filename as "baseFilename",
+      v.media_source as "mediaSource", v.youtube_video_id as "youtubeVideoId"
+    from videos v
+    where v.status = 'published'
+      and ${sql.raw(visibilitySql(viewer))}
+      and exists (
+        select 1 from video_staff vs
+        join staff_roles sr on sr.id = vs.role_id
+        where vs.video_id = v.id
+          and ${roleNormSql(sql.raw('sr.name'))} = ${roleNormSql(sql`${roleQuery}`)}
+      )
+    order by v.published_at desc nulls last, v.id
+    limit ${limit}
+  `)
+  return (
+    rows.rows as unknown as Array<
+      Omit<VideoHit, 'thumbnailUrl'> & VideoMediaRow
+    >
+  ).map((row) => ({
+    item: {
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      publishedAt: row.publishedAt,
+      thumbnailUrl: videoThumbnailUrl({ ...row, hasHq: false, hasLq: false }),
+    },
+    score: 100,
+  }))
+}
+
+async function searchEventsByRoleRaw(
+  executor: Executor,
+  roleQuery: string,
+  limit: number,
+): Promise<Array<SearchScoredRow<EventHit>>> {
+  const rows = await executor.execute(sql`
+    select e.id, e.slug, e.title, e.start_date as "startDate"
+    from events e
+    where e.status = 'published'
+      and exists (
+        select 1 from event_staff es
+        join staff_roles sr on sr.id = es.role_id
+        where es.event_id = e.id
+          and ${roleNormSql(sql.raw('sr.name'))} = ${roleNormSql(sql`${roleQuery}`)}
+      )
+    order by e.start_date desc nulls last, e.id
+    limit ${limit}
+  `)
+  return (rows.rows as unknown as Array<EventHit>).map((row) => ({
+    item: {
+      id: row.id,
+      slug: row.slug,
+      title: row.title,
+      startDate: row.startDate,
+    },
+    score: 100,
+  }))
+}
+
+async function searchMembersByRoleRaw(
+  executor: Executor,
+  viewer: Viewer,
+  roleQuery: string,
+  limit: number,
+): Promise<Array<SearchScoredRow<MemberHit>>> {
+  const rows = await executor.execute(sql`
+    select m.sub, m.username, m.full_name as "fullName", m.nickname, m.avatar_url as "avatarUrl", m.archived_at as "archived"
+    from member_cache m
+    where exists (
+        select 1 from video_staff vs
+        join videos v on v.id = vs.video_id
+        join staff_roles sr on sr.id = vs.role_id
+        where vs.member_sub = m.sub
+          and v.status = 'published'
+          and ${sql.raw(visibilitySql(viewer))}
+          and ${roleNormSql(sql.raw('sr.name'))} = ${roleNormSql(sql`${roleQuery}`)}
+      )
+      or exists (
+        select 1 from event_staff es
+        join events e on e.id = es.event_id
+        join staff_roles sr on sr.id = es.role_id
+        where es.member_sub = m.sub
+          and e.status = 'published'
+          and ${roleNormSql(sql.raw('sr.name'))} = ${roleNormSql(sql`${roleQuery}`)}
+      )
+    order by m.full_name, m.sub
+    limit ${limit}
+  `)
+  return (rows.rows as unknown as Array<MemberHit>).map((row) => ({
+    item: {
+      sub: row.sub,
+      username: row.username,
+      fullName: row.fullName,
+      nickname: row.nickname,
+      avatarUrl: row.avatarUrl,
+      archived: row.archived !== null,
+    },
+    score: 100,
+  }))
 }
 
 // ---------------------------------------------------------------------------
@@ -330,14 +463,24 @@ export async function searchVideosDetailed(
 
   const query = filters.query?.trim()
   if (query !== undefined && query.length >= MIN_QUERY_LENGTH) {
-    conditions.push(sql`
-      (bss_norm(v.title) like '%' || bss_norm(${query}) || '%'
-       or coalesce(bss_norm(v.description), '') like '%' || bss_norm(${query}) || '%'
-       or coalesce(bss_norm(v.guests), '') like '%' || bss_norm(${query}) || '%'
-       or exists (
-         select 1 from video_staff vs2 join member_cache mc2 on mc2.sub = vs2.member_sub
-         where vs2.video_id = v.id and bss_norm(mc2.full_name) like '%' || bss_norm(${query}) || '%'
-       ))`)
+    const roleQuery = parseRoleSearchQuery(query)
+    if (roleQuery !== null) {
+      conditions.push(sql`
+        exists (
+          select 1 from video_staff vs_role join staff_roles sr_role on sr_role.id = vs_role.role_id
+          where vs_role.video_id = v.id
+            and ${roleNormSql(sql.raw('sr_role.name'))} = ${roleNormSql(sql`${roleQuery}`)}
+        )`)
+    } else {
+      conditions.push(sql`
+        (bss_norm(v.title) like '%' || bss_norm(${query}) || '%'
+         or coalesce(bss_norm(v.description), '') like '%' || bss_norm(${query}) || '%'
+         or coalesce(bss_norm(v.guests), '') like '%' || bss_norm(${query}) || '%'
+         or exists (
+           select 1 from video_staff vs2 join member_cache mc2 on mc2.sub = vs2.member_sub
+           where vs2.video_id = v.id and bss_norm(mc2.full_name) like '%' || bss_norm(${query}) || '%'
+         ))`)
+    }
   }
   // Tags joined with AND: a relation must exist for every requested tag.
   for (const tagName of filters.tagNames ?? []) {
