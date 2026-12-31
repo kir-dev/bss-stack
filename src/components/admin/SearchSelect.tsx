@@ -32,6 +32,7 @@ export function AdminSearchSelect({
   triggerClassName = '',
   labelClassName = 'font-bold text-(--bss-text)',
   searchThreshold = SEARCH_SELECT_THRESHOLD,
+  maxVisible,
 }: {
   label?: string
   /** Selected value; empty text = no selection. */
@@ -49,6 +50,8 @@ export function AdminSearchSelect({
   labelClassName?: string
   /** The search bar appears above this many items. */
   searchThreshold?: number
+  /** At most this many matches are listed; the rest are counted in a hint. */
+  maxVisible?: number
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -59,14 +62,20 @@ export function AdminSearchSelect({
   const labelId = useId()
   const showSearch = options.length > searchThreshold
 
-  const visible = useMemo(() => {
+  const { visible, hiddenCount } = useMemo(() => {
     const filtered = options.filter((option) =>
       matchesSearch(`${option.label} ${option.meta ?? ''}`, query),
     )
-    return emptyOptionLabel !== undefined
-      ? [{ value: '', label: emptyOptionLabel }, ...filtered]
-      : filtered
-  }, [options, query, emptyOptionLabel])
+    const shown =
+      maxVisible === undefined ? filtered : filtered.slice(0, maxVisible)
+    return {
+      visible:
+        emptyOptionLabel !== undefined
+          ? [{ value: '', label: emptyOptionLabel }, ...shown]
+          : shown,
+      hiddenCount: filtered.length - shown.length,
+    }
+  }, [options, query, emptyOptionLabel, maxVisible])
 
   const selectedLabel =
     options.find((option) => option.value === value)?.label ?? null
@@ -185,7 +194,7 @@ export function AdminSearchSelect({
             ref={panelRef}
             tabIndex={-1}
             onKeyDown={onKeyDown}
-            className="absolute top-full left-0 z-50 mt-1 max-h-72 w-full min-w-56 overflow-hidden border border-(--nav-border-b) bg-(--popover-bg) shadow-[0_8px_24px_rgba(0,0,0,0.28)] outline-none"
+            className="absolute top-full left-0 z-50 mt-1 flex max-h-72 w-full min-w-56 flex-col overflow-hidden border border-(--nav-border-b) bg-(--popover-bg) shadow-[0_8px_24px_rgba(0,0,0,0.28)] outline-none"
           >
             {showSearch && (
               <input
@@ -197,7 +206,7 @@ export function AdminSearchSelect({
                 }}
                 placeholder={searchPlaceholder}
                 aria-label={searchPlaceholder}
-                className="h-10 w-full border-b border-(--nav-border-b) bg-(--nav-search-bg) px-2 outline-none focus:border-(--orange)"
+                className="h-10 w-full shrink-0 border-b border-(--nav-border-b) bg-(--nav-search-bg) px-2 outline-none focus:border-(--orange)"
               />
             )}
             {visible.length === 0 ? (
@@ -208,7 +217,7 @@ export function AdminSearchSelect({
               <ul
                 id={listboxId}
                 role="listbox"
-                className="max-h-56 overflow-y-auto"
+                className="max-h-56 min-h-0 overflow-y-auto"
               >
                 {visible.map((option, index) => (
                   <li key={`${option.value}-${index}`}>
@@ -244,6 +253,12 @@ export function AdminSearchSelect({
                   </li>
                 ))}
               </ul>
+            )}
+            {hiddenCount > 0 && (
+              <p className="shrink-0 border-t border-(--nav-border-b) px-3 py-1.5 text-xs text-(--bss-text-secondary)">
+                Még {hiddenCount.toLocaleString('hu-HU')} találat – pontosítsd a
+                keresést.
+              </p>
             )}
           </div>
         )}

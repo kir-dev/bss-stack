@@ -162,8 +162,7 @@ export async function getAdminVideoEditorOptions(
                 ne(videos.id, excludeVideoId),
               ),
         )
-        .orderBy(desc(sql`${videos.publishedAt}`))
-        .limit(1000),
+        .orderBy(desc(sql`${videos.publishedAt}`)),
     ])
   return {
     events: eventRows,

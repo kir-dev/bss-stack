@@ -705,6 +705,22 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
     })
   })
 
+  it('a kapcsolódó videók jelöltjei között a legrégebbi publikált videó is szerepel', async () => {
+    const ctx = await setupAdminApiTest('bss_vidrelatedall')
+    const count = 1001
+    await ctx.db.insert(videos).values(
+      Array.from({ length: count }, (_, index) => ({
+        slug: `jelolt-${index}`,
+        title: `Jelölt ${index}`,
+        status: 'published' as const,
+        publishedAt: new Date(Date.UTC(2026, 0, 1) - index * 86_400_000),
+      })),
+    )
+    const options = await getAdminVideoEditorOptions(ctx.db)
+    expect(options.candidateRelated).toHaveLength(count)
+    expect(options.candidateRelated.at(-1)?.title).toBe(`Jelölt ${count - 1}`)
+  })
+
   it('minden domain-művelet auditbejegyzést ír', async () => {
     const ctx = await setupAdminApiTest('bss vidaudit')
     const created = await handleAdminVideoRoutes(
