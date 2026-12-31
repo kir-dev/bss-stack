@@ -17,6 +17,10 @@ import {
   getAdminVideoList,
   parseAdminVideoFilters,
 } from '#/server/admin/video-list.ts'
+import type {
+  AdminVideoSortField,
+  SortDirection,
+} from '#/lib/admin-video-sort.ts'
 import { auditLog, events, tags, videos } from '#/db/schema.ts'
 
 const hasTestDatabase = Boolean(process.env.TEST_DATABASE_URL)
@@ -782,17 +786,7 @@ describe.skipIf(!hasTestDatabase)(
   () => {
     let ctx: Awaited<ReturnType<typeof setupAdminApiTest>>
 
-    type SortField =
-      | 'title'
-      | 'status'
-      | 'visibility'
-      | 'event'
-      | 'recordedAt'
-      | 'publishedAt'
-      | 'views'
-      | 'updated'
-
-    async function sortedSlugs(field: SortField, dir: 'asc' | 'desc') {
+    async function sortedSlugs(field: AdminVideoSortField, dir: SortDirection) {
       const list = await getAdminVideoList(ctx.db, {
         page: 1,
         perPage: 25,
@@ -961,6 +955,196 @@ describe.skipIf(!hasTestDatabase)(
         'sort-v3',
         'sort-v1',
       ])
+    })
+  },
+)
+
+describe.skipIf(!hasTestDatabase)(
+  'BSS-028: admin lista magyar ékezetes rendezés (hu-x-icu)',
+  () => {
+    let ctx: Awaited<ReturnType<typeof setupAdminApiTest>>
+
+    const expectedAscTitles = [
+      'Alma',
+      'Árvíz',
+      'Építés',
+      'Est',
+      'Ozora',
+      'Ősz',
+      'Zebra',
+    ]
+
+    beforeAll(async () => {
+      ctx = await setupAdminApiTest('bss_vidhusort')
+
+      const insertedEvents = await ctx.db
+        .insert(events)
+        .values([
+          {
+            slug: 'hu-evt-zebra',
+            title: 'Zebra',
+            startDate: '2025-01-01',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-osz',
+            title: 'Ősz',
+            startDate: '2025-01-02',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-alma',
+            title: 'Alma',
+            startDate: '2025-01-03',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-epites',
+            title: 'Építés',
+            startDate: '2025-01-04',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-ozora',
+            title: 'Ozora',
+            startDate: '2025-01-05',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-arviz',
+            title: 'Árvíz',
+            startDate: '2025-01-06',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-est',
+            title: 'Est',
+            startDate: '2025-01-07',
+            status: 'published',
+          },
+        ])
+        .returning()
+
+      const eventByTitle = new Map(
+        insertedEvents.map((event) => [event.title, event.id]),
+      )
+
+      const publishedAt = new Date('2026-01-01T10:00:00Z')
+
+      await ctx.db.insert(videos).values([
+        {
+          slug: 'hu-v-zebra',
+          title: 'Zebra',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Zebra') ?? null,
+        },
+        {
+          slug: 'hu-v-arviz',
+          title: 'Árvíz',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Árvíz') ?? null,
+        },
+        {
+          slug: 'hu-v-est',
+          title: 'Est',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Est') ?? null,
+        },
+        {
+          slug: 'hu-v-osz',
+          title: 'Ősz',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Ősz') ?? null,
+        },
+        {
+          slug: 'hu-v-alma',
+          title: 'Alma',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Alma') ?? null,
+        },
+        {
+          slug: 'hu-v-epites',
+          title: 'Építés',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Építés') ?? null,
+        },
+        {
+          slug: 'hu-v-ozora',
+          title: 'Ozora',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Ozora') ?? null,
+        },
+      ])
+    })
+
+    it('title: az ékezetes magyar címeket magyar ábécé szerint rendezi asc és desc irányban', async () => {
+      const ascList = await getAdminVideoList(ctx.db, {
+        page: 1,
+        perPage: 25,
+        sort: { field: 'title', dir: 'asc' },
+      })
+      expect(ascList.items.map((item) => item.title)).toEqual(expectedAscTitles)
+
+      const descList = await getAdminVideoList(ctx.db, {
+        page: 1,
+        perPage: 25,
+        sort: { field: 'title', dir: 'desc' },
+      })
+      expect(descList.items.map((item) => item.title)).toEqual(
+        [...expectedAscTitles].reverse(),
+      )
+    })
+
+    it('event: az ékezetes eseménycímeket magyar ábécé szerint rendezi, a null esemény utolsó marad', async () => {
+      const [noEventVideo] = await ctx.db
+        .insert(videos)
+        .values({
+          slug: 'hu-v-no-event',
+          title: 'Zzzz esemény nélküli',
+          status: 'published',
+          visibility: 'public',
+          publishedAt: new Date('2026-01-01T10:00:00Z'),
+          eventId: null,
+        })
+        .returning()
+
+      try {
+        const ascList = await getAdminVideoList(ctx.db, {
+          page: 1,
+          perPage: 25,
+          sort: { field: 'event', dir: 'asc' },
+        })
+        expect(ascList.items.map((item) => item.eventTitle)).toEqual([
+          ...expectedAscTitles,
+          null,
+        ])
+
+        const descList = await getAdminVideoList(ctx.db, {
+          page: 1,
+          perPage: 25,
+          sort: { field: 'event', dir: 'desc' },
+        })
+        expect(descList.items.map((item) => item.eventTitle)).toEqual([
+          ...[...expectedAscTitles].reverse(),
+          null,
+        ])
+      } finally {
+        await ctx.db.delete(videos).where(eq(videos.id, noEventVideo.id))
+      }
     })
   },
 )

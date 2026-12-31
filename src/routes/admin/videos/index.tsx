@@ -171,10 +171,7 @@ function AdminVideoListPage() {
               emptyDescription="Módosítsd vagy töröld a szűrőket."
               sort={activeSort}
               onSort={(field) => {
-                const next = nextAdminVideoSort(
-                  activeSort,
-                  field as AdminVideoSortField,
-                )
+                const next = nextAdminVideoSort(activeSort, field)
                 void navigate({
                   search: (prev) => ({
                     ...prev,
@@ -212,7 +209,9 @@ function hasActiveFilters(search: AdminVideoSearch): boolean {
   )
 }
 
-const videoColumns: Array<AdminColumn<AdminVideoListItem>> = [
+const videoColumns: Array<
+  AdminColumn<AdminVideoListItem, AdminVideoSortField>
+> = [
   {
     key: 'title',
     header: 'Cím',

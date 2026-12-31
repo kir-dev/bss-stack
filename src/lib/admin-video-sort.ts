@@ -22,17 +22,6 @@ export const DEFAULT_ADMIN_VIDEO_SORT: AdminVideoSort = {
   dir: 'desc',
 }
 
-export const ADMIN_VIDEO_SORT_LABELS: Record<AdminVideoSortField, string> = {
-  title: 'Cím',
-  status: 'Állapot',
-  visibility: 'Láthatóság',
-  event: 'Esemény',
-  recordedAt: 'Készült',
-  publishedAt: 'Feltöltve',
-  views: 'Nézettség',
-  updated: 'Utoljára módosítva',
-}
-
 export function defaultDirectionForSort(
   field: AdminVideoSortField,
 ): SortDirection {

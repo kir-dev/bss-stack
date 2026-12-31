@@ -2,9 +2,10 @@
 import React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
+import { PgDialect } from 'drizzle-orm/pg-core'
+import * as adminVideoSort from '#/lib/admin-video-sort.ts'
 import {
   ADMIN_VIDEO_SORT_FIELDS,
-  ADMIN_VIDEO_SORT_LABELS,
   DEFAULT_ADMIN_VIDEO_SORT,
   defaultDirectionForSort,
   nextAdminVideoSort,
@@ -16,14 +17,20 @@ import type {
   AdminVideoSortField,
   SortDirection,
 } from '#/lib/admin-video-sort.ts'
-import { VIDEO_STATUS_OPTIONS, videoStatusLabel } from '#/lib/admin-labels.ts'
+import {
+  VIDEO_STATUS_LABELS,
+  VIDEO_STATUS_OPTIONS,
+  VISIBILITY_LABELS,
+  videoStatusLabel,
+} from '#/lib/admin-labels.ts'
+import { buildAdminVideoOrderBy } from '#/server/admin/video-list.ts'
 import { ResponsiveTable } from '#/components/admin/ResponsiveTable.tsx'
 import type { AdminColumn } from '#/components/admin/ResponsiveTable.tsx'
 
 afterEach(cleanup)
 
 describe('admin-video-sort konstansok és alapértelmezett irányok', () => {
-  it('tartalmazza mind a 8 rendezhető oszlopot és címkéjüket', () => {
+  it('tartalmazza mind a 8 rendezhető oszlopot és nem exportál használatlan címketérképet', () => {
     expect(ADMIN_VIDEO_SORT_FIELDS).toEqual([
       'title',
       'status',
@@ -35,11 +42,7 @@ describe('admin-video-sort konstansok és alapértelmezett irányok', () => {
       'updated',
     ])
     expect(DEFAULT_ADMIN_VIDEO_SORT).toEqual({ field: 'updated', dir: 'desc' })
-
-    for (const field of ADMIN_VIDEO_SORT_FIELDS) {
-      expect(typeof ADMIN_VIDEO_SORT_LABELS[field]).toBe('string')
-      expect(ADMIN_VIDEO_SORT_LABELS[field].length).toBeGreaterThan(0)
-    }
+    expect('ADMIN_VIDEO_SORT_LABELS' in adminVideoSort).toBe(false)
   })
 
   it('szöveges/kategória mezőkhöz asc, dátum/szám mezőkhöz desc alapirányt ad', () => {
@@ -196,6 +199,57 @@ describe('VIDEO_STATUS_OPTIONS és videoStatusLabel', () => {
   })
 })
 
+describe('buildAdminVideoOrderBy SQL generálás', () => {
+  const dialect = new PgDialect()
+
+  function compileOrderBy(field: AdminVideoSortField, dir: SortDirection) {
+    const clauses = buildAdminVideoOrderBy({ field, dir })
+    return clauses.map((clause) => dialect.sqlToQuery(clause))
+  }
+
+  it('magyar ICU kollációt (hu-x-icu) használ a cím és esemény rendezéshez', () => {
+    const titleAsc = compileOrderBy('title', 'asc')
+      .map((q) => q.sql)
+      .join(', ')
+    expect(titleAsc).toContain('collate "hu-x-icu"')
+
+    const eventDesc = compileOrderBy('event', 'desc')
+      .map((q) => q.sql)
+      .join(', ')
+    expect(eventDesc).toContain('collate "hu-x-icu"')
+    expect(eventDesc.toLowerCase()).toContain('nulls last')
+  })
+
+  it('a status és visibility CASE kifejezéseket az admin-labels térképekből építi fel', () => {
+    const statusQuery = compileOrderBy('status', 'asc')[0]
+    expect(statusQuery.sql).toContain('collate "hu-x-icu"')
+    for (const [statusKey, statusLabel] of Object.entries(
+      VIDEO_STATUS_LABELS,
+    )) {
+      expect(statusQuery.params).toContain(statusKey)
+      expect(statusQuery.params).toContain(statusLabel)
+    }
+
+    const visibilityQuery = compileOrderBy('visibility', 'asc')[0]
+    expect(visibilityQuery.sql).toContain('collate "hu-x-icu"')
+    for (const [visKey, [, visLabel]] of Object.entries(VISIBILITY_LABELS)) {
+      expect(visibilityQuery.params).toContain(visKey)
+      expect(visibilityQuery.params).toContain(visLabel)
+    }
+  })
+
+  it('minden mezőnél id desc másodlagos rendezéssel zár', () => {
+    for (const field of ADMIN_VIDEO_SORT_FIELDS) {
+      for (const dir of ['asc', 'desc'] as const) {
+        const compiled = compileOrderBy(field, dir)
+        const last = compiled.at(-1)?.sql.toLowerCase() ?? ''
+        expect(last).toContain('"id"')
+        expect(last).toContain('desc')
+      }
+    }
+  })
+})
+
 describe('ResponsiveTable rendezés', () => {
   interface SampleRow {
     id: number
@@ -204,12 +258,14 @@ describe('ResponsiveTable rendezés', () => {
     note: string
   }
 
+  type SampleSortField = 'title' | 'views'
+
   const rows: Array<SampleRow> = [
     { id: 1, title: 'Első videó', views: 120, note: 'megjegyzés' },
     { id: 2, title: 'Második videó', views: 45, note: 'másik' },
   ]
 
-  const columns: Array<AdminColumn<SampleRow>> = [
+  const columns: Array<AdminColumn<SampleRow, SampleSortField>> = [
     {
       key: 'title',
       header: 'Cím',
@@ -231,9 +287,12 @@ describe('ResponsiveTable rendezés', () => {
   ]
 
   it('asztali táblázatban gombokat és helyes aria-sort attribútumot renderel a rendezhető oszlopokhoz', () => {
-    const onSort = vi.fn()
+    const receivedFields: Array<SampleSortField> = []
+    const onSort = vi.fn((field: SampleSortField) => {
+      receivedFields.push(field)
+    })
     const { container, rerender } = render(
-      React.createElement(ResponsiveTable<SampleRow>, {
+      React.createElement(ResponsiveTable<SampleRow, SampleSortField>, {
         columns,
         rows,
         emptyTitle: 'Üres',
@@ -265,9 +324,10 @@ describe('ResponsiveTable rendezés', () => {
 
     fireEvent.click(viewsBtn!)
     expect(onSort).toHaveBeenNthCalledWith(2, 'views')
+    expect(receivedFields).toEqual(['title', 'views'])
 
     rerender(
-      React.createElement(ResponsiveTable<SampleRow>, {
+      React.createElement(ResponsiveTable<SampleRow, SampleSortField>, {
         columns,
         rows,
         emptyTitle: 'Üres',
@@ -283,9 +343,9 @@ describe('ResponsiveTable rendezés', () => {
   })
 
   it('mobil rendezés vezérlőket (select és irányváltó gomb) renderel és meghívja az onSort callbacket', () => {
-    const onSort = vi.fn()
+    const onSort = vi.fn((_field: SampleSortField) => {})
     const { container } = render(
-      React.createElement(ResponsiveTable<SampleRow>, {
+      React.createElement(ResponsiveTable<SampleRow, SampleSortField>, {
         columns,
         rows,
         emptyTitle: 'Üres',
@@ -317,7 +377,7 @@ describe('ResponsiveTable rendezés', () => {
 
   it('az asztali táblázat konténere overflow-x-auto osztályú, hogy közepes szélességen se lógjon túl az oldalon', () => {
     const { container } = render(
-      React.createElement(ResponsiveTable<SampleRow>, {
+      React.createElement(ResponsiveTable<SampleRow, SampleSortField>, {
         columns,
         rows,
         emptyTitle: 'Üres',

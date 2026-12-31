@@ -2,16 +2,25 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { EmptyState } from '#/components/PageStates.tsx'
 
-export interface AdminColumn<TRow> {
-  key: string
-  header: string
-  render: (row: TRow) => ReactNode
-  /** The primary (bold) row in card view. */
-  primary?: boolean
-  sortable?: boolean
-}
+export type AdminColumn<TRow, TSortField extends string = string> =
+  | {
+      key: TSortField
+      header: string
+      render: (row: TRow) => ReactNode
+      /** The primary (bold) row in card view. */
+      primary?: boolean
+      sortable: true
+    }
+  | {
+      key: string
+      header: string
+      render: (row: TRow) => ReactNode
+      /** The primary (bold) row in card view. */
+      primary?: boolean
+      sortable?: false
+    }
 
-export function ResponsiveTable<TRow>({
+export function ResponsiveTable<TRow, TSortField extends string = string>({
   columns,
   rows,
   emptyTitle,
@@ -19,18 +28,23 @@ export function ResponsiveTable<TRow>({
   sort,
   onSort,
 }: {
-  columns: Array<AdminColumn<TRow>>
+  columns: Array<AdminColumn<TRow, TSortField>>
   rows: readonly TRow[]
   emptyTitle: string
   emptyDescription?: string
-  sort?: { field: string; dir: 'asc' | 'desc' }
-  onSort?: (field: string) => void
+  sort?: { field: TSortField; dir: 'asc' | 'desc' }
+  onSort?: (field: TSortField) => void
 }) {
   if (rows.length === 0) {
     return <EmptyState title={emptyTitle} description={emptyDescription} />
   }
 
-  const sortableColumns = columns.filter((column) => column.sortable)
+  const sortableColumns = columns.filter(
+    (
+      column,
+    ): column is Extract<AdminColumn<TRow, TSortField>, { sortable: true }> =>
+      column.sortable === true,
+  )
 
   return (
     <>
@@ -115,7 +129,14 @@ export function ResponsiveTable<TRow>({
                 Rendezés
                 <select
                   value={sort.field}
-                  onChange={(event) => onSort(event.target.value)}
+                  onChange={(event) => {
+                    const selected = sortableColumns.find(
+                      (column) => column.key === event.target.value,
+                    )
+                    if (selected !== undefined) {
+                      onSort(selected.key)
+                    }
+                  }}
                   className="h-9 rounded border border-(--nav-border-b) bg-(--nav-search-bg) px-2 text-sm text-(--bss-text) outline-none"
                 >
                   {sortableColumns.map((column) => (

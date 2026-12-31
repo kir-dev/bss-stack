@@ -1,8 +1,9 @@
-import { and, asc, desc, eq, ilike, ne, or, sql } from 'drizzle-orm'
-import type { SQL } from 'drizzle-orm'
+import { and, desc, eq, ilike, ne, or, sql } from 'drizzle-orm'
+import type { SQL, SQLWrapper } from 'drizzle-orm'
 import { events, memberCache, tags, videoTags, videos } from '#/db/schema.ts'
+import { VIDEO_STATUS_LABELS, VISIBILITY_LABELS } from '#/lib/admin-labels.ts'
 import { DEFAULT_ADMIN_VIDEO_SORT } from '#/lib/admin-video-sort.ts'
-import type { AdminVideoSort } from '#/lib/admin-video-sort.ts'
+import type { AdminVideoSort, SortDirection } from '#/lib/admin-video-sort.ts'
 import type { Executor } from '#/server/shared/db-executor.ts'
 import { videoThumbnailUrl } from '#/server/media/video-media.ts'
 
@@ -76,57 +77,78 @@ export function parseAdminVideoFilters(raw: {
   return filters
 }
 
-function buildAdminVideoOrderBy(sort: AdminVideoSort): Array<SQL> {
-  const isAsc = sort.dir === 'asc'
-  switch (sort.field) {
-    case 'title':
-      return isAsc
-        ? [sql`lower(${videos.title}) asc`, asc(videos.title), desc(videos.id)]
-        : [
-            sql`lower(${videos.title}) desc`,
-            desc(videos.title),
-            desc(videos.id),
-          ]
-    case 'status': {
-      const label = sql`case ${videos.status} when 'archived' then 'Archivált' when 'draft' then 'Piszkozat' when 'published' then 'Publikált' else ${videos.status}::text end`
-      return [isAsc ? sql`${label} asc` : sql`${label} desc`, desc(videos.id)]
+function orderByDirection(
+  expr: SQLWrapper,
+  dir: SortDirection,
+  options?: { nullsLast?: boolean },
+): SQL {
+  const direction = dir === 'asc' ? sql`asc` : sql`desc`
+  return options?.nullsLast
+    ? sql`${expr} ${direction} nulls last`
+    : sql`${expr} ${direction}`
+}
+
+function buildLabelCaseSql(
+  column: SQLWrapper,
+  entries: ReadonlyArray<readonly [string, string]>,
+): SQL {
+  const branches = entries.map(
+    ([value, label]) => sql`when ${value} then ${label}`,
+  )
+  return sql`(case ${column}::text ${sql.join(branches, sql` `)} else ${column}::text end) collate "hu-x-icu"`
+}
+
+export function buildAdminVideoOrderBy(sort: AdminVideoSort): Array<SQL> {
+  const { dir } = sort
+  const primary = ((): Array<SQL> => {
+    switch (sort.field) {
+      case 'title':
+        return [
+          orderByDirection(
+            sql`lower(${videos.title} collate "hu-x-icu") collate "hu-x-icu"`,
+            dir,
+          ),
+          orderByDirection(sql`${videos.title} collate "hu-x-icu"`, dir),
+        ]
+      case 'status': {
+        const label = buildLabelCaseSql(
+          videos.status,
+          Object.entries(VIDEO_STATUS_LABELS),
+        )
+        return [orderByDirection(label, dir)]
+      }
+      case 'visibility': {
+        const label = buildLabelCaseSql(
+          videos.visibility,
+          Object.entries(VISIBILITY_LABELS).map(
+            ([value, [, text]]) => [value, text] as const,
+          ),
+        )
+        return [orderByDirection(label, dir)]
+      }
+      case 'event':
+        return [
+          orderByDirection(
+            sql`lower(${events.title} collate "hu-x-icu") collate "hu-x-icu"`,
+            dir,
+            { nullsLast: true },
+          ),
+          orderByDirection(sql`${events.title} collate "hu-x-icu"`, dir, {
+            nullsLast: true,
+          }),
+        ]
+      case 'recordedAt':
+        return [orderByDirection(videos.recordedAt, dir, { nullsLast: true })]
+      case 'publishedAt':
+        return [orderByDirection(videos.publishedAt, dir, { nullsLast: true })]
+      case 'views':
+        return [orderByDirection(videos.viewCount, dir)]
+      case 'updated':
+        return [orderByDirection(videos.updatedAt, dir)]
     }
-    case 'visibility': {
-      const label = sql`case ${videos.visibility} when 'bss' then 'BSS-tagok' when 'public' then 'Nyilvános' when 'schonherz' then 'Schönherz' else ${videos.visibility}::text end`
-      return [isAsc ? sql`${label} asc` : sql`${label} desc`, desc(videos.id)]
-    }
-    case 'event':
-      return [
-        isAsc
-          ? sql`lower(${events.title}) asc nulls last`
-          : sql`lower(${events.title}) desc nulls last`,
-        desc(videos.id),
-      ]
-    case 'recordedAt':
-      return [
-        isAsc
-          ? sql`${videos.recordedAt} asc nulls last`
-          : sql`${videos.recordedAt} desc nulls last`,
-        desc(videos.id),
-      ]
-    case 'publishedAt':
-      return [
-        isAsc
-          ? sql`${videos.publishedAt} asc nulls last`
-          : sql`${videos.publishedAt} desc nulls last`,
-        desc(videos.id),
-      ]
-    case 'views':
-      return [
-        isAsc ? asc(videos.viewCount) : desc(videos.viewCount),
-        desc(videos.id),
-      ]
-    case 'updated':
-      return [
-        isAsc ? asc(videos.updatedAt) : desc(videos.updatedAt),
-        desc(videos.id),
-      ]
-  }
+  })()
+
+  return [...primary, desc(videos.id)]
 }
 
 export async function getAdminVideoList(
