@@ -165,7 +165,7 @@ export default function ThemeToggle() {
       onClick={toggleMode}
       aria-label={label}
       title={label}
-      className="icon-btn gap-2 px-3 py-1.5 text-sm font-semibold"
+      className="icon-btn gap-2 px-2 py-1.5 text-sm font-semibold sm:px-3"
     >
       {mode === 'auto' ? (
         <MonitorIcon />

@@ -50,7 +50,7 @@ export default function Navbar() {
   return (
     <header className="sticky top-0 z-50 bg-(--nav-bg) text-(--bss-text) shadow-[0_2px_2px_rgba(0,0,0,0.2)]">
       <nav
-        className="site-width flex items-center gap-2 py-[1dvh] sm:gap-4"
+        className="site-width flex min-w-0 items-center gap-2 py-[1dvh] sm:gap-3 xl:gap-4"
         aria-label="Fő navigáció"
       >
         <Link
@@ -65,7 +65,7 @@ export default function Navbar() {
             alt="Budavári Schönherz Stúdió"
             width={123}
             height={37}
-            className="h-8 w-auto sm:h-[37px]"
+            className="h-7 w-auto sm:h-8 xl:h-[37px]"
           />
           {liveBadge !== null && (
             <span
@@ -77,15 +77,15 @@ export default function Navbar() {
           )}
         </Link>
 
-        <nav style={{ flex: 1 }} className="hidden lg:block">
-          <div className="inline-flex items-center gap-6 *:font-bold">
+        <nav className="hidden min-w-0 flex-1 xl:block">
+          <div className="flex items-center gap-[clamp(0.75rem,1.1vw,1.5rem)] text-sm *:font-bold *:whitespace-nowrap 2xl:text-base">
             {NAV_LINKS.map((item) => (
               <NavLink key={item.label} item={item} className="nav-link" />
             ))}
           </div>
         </nav>
 
-        <div className="ml-auto inline-flex items-center gap-2 sm:gap-4">
+        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-3 xl:gap-4">
           <div>
             <ThemeToggle />
           </div>
@@ -99,7 +99,7 @@ export default function Navbar() {
           )}
           <button
             type="button"
-            className="icon-btn p-1.5 lg:hidden"
+            className="icon-btn shrink-0 p-1.5 xl:hidden"
             aria-expanded={menuOpen}
             aria-label={menuOpen ? 'Menü bezárása' : 'Menü megnyitása'}
             onClick={() => setMenuOpen((open) => !open)}
@@ -123,7 +123,7 @@ export default function Navbar() {
       </nav>
 
       {menuOpen && (
-        <nav className="border-t border-(--nav-border-b) bg-(--nav-bg) lg:hidden">
+        <nav className="border-t border-(--nav-border-b) bg-(--nav-bg) xl:hidden">
           <div className="site-width flex flex-col gap-1 py-3">
             {NAV_LINKS.map((item) => (
               <NavLink
@@ -192,7 +192,7 @@ function LoginButton() {
     <Link
       to="/login"
       search={{ returnTo: `${location.pathname}${location.searchStr}` }}
-      className="nav-link font-bold text-(--orange)"
+      className="nav-link shrink-0 text-sm font-bold whitespace-nowrap text-(--orange) sm:text-base"
     >
       Belépés
     </Link>

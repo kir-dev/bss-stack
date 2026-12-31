@@ -1,12 +1,14 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ilike, ne, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import { events, memberCache, tags, videoTags, videos } from '#/db/schema.ts'
+import { DEFAULT_ADMIN_VIDEO_SORT } from '#/lib/admin-video-sort.ts'
+import type { AdminVideoSort } from '#/lib/admin-video-sort.ts'
 import type { Executor } from '#/server/shared/db-executor.ts'
 import { videoThumbnailUrl } from '#/server/media/video-media.ts'
 
 export const ADMIN_PAGE_SIZES = [10, 25, 50, 100] as const
 
-const CONTENT_STATUSES = ['draft', 'published', 'archived', 'trash'] as const
+const CONTENT_STATUSES = ['draft', 'published', 'archived'] as const
 const VISIBILITIES = ['public', 'schonherz', 'bss'] as const
 
 export interface AdminVideoListFilters {
@@ -38,6 +40,7 @@ export interface AdminVideoListQuery {
   page: number
   perPage: number
   filters?: AdminVideoListFilters
+  sort?: AdminVideoSort
 }
 
 /** Parse URL values; an unknown filter value falls back to the default state. */
@@ -73,17 +76,70 @@ export function parseAdminVideoFilters(raw: {
   return filters
 }
 
+function buildAdminVideoOrderBy(sort: AdminVideoSort): Array<SQL> {
+  const isAsc = sort.dir === 'asc'
+  switch (sort.field) {
+    case 'title':
+      return isAsc
+        ? [sql`lower(${videos.title}) asc`, asc(videos.title), desc(videos.id)]
+        : [
+            sql`lower(${videos.title}) desc`,
+            desc(videos.title),
+            desc(videos.id),
+          ]
+    case 'status': {
+      const label = sql`case ${videos.status} when 'archived' then 'Archivált' when 'draft' then 'Piszkozat' when 'published' then 'Publikált' else ${videos.status}::text end`
+      return [isAsc ? sql`${label} asc` : sql`${label} desc`, desc(videos.id)]
+    }
+    case 'visibility': {
+      const label = sql`case ${videos.visibility} when 'bss' then 'BSS-tagok' when 'public' then 'Nyilvános' when 'schonherz' then 'Schönherz' else ${videos.visibility}::text end`
+      return [isAsc ? sql`${label} asc` : sql`${label} desc`, desc(videos.id)]
+    }
+    case 'event':
+      return [
+        isAsc
+          ? sql`lower(${events.title}) asc nulls last`
+          : sql`lower(${events.title}) desc nulls last`,
+        desc(videos.id),
+      ]
+    case 'recordedAt':
+      return [
+        isAsc
+          ? sql`${videos.recordedAt} asc nulls last`
+          : sql`${videos.recordedAt} desc nulls last`,
+        desc(videos.id),
+      ]
+    case 'publishedAt':
+      return [
+        isAsc
+          ? sql`${videos.publishedAt} asc nulls last`
+          : sql`${videos.publishedAt} desc nulls last`,
+        desc(videos.id),
+      ]
+    case 'views':
+      return [
+        isAsc ? asc(videos.viewCount) : desc(videos.viewCount),
+        desc(videos.id),
+      ]
+    case 'updated':
+      return [
+        isAsc ? asc(videos.updatedAt) : desc(videos.updatedAt),
+        desc(videos.id),
+      ]
+  }
+}
+
 export async function getAdminVideoList(
   executor: Executor,
   query: AdminVideoListQuery,
 ): Promise<{
-  items: AdminVideoListItem[]
+  items: Array<AdminVideoListItem>
   total: number
   page: number
   perPage: number
   totalPages: number
 }> {
-  const conditions: SQL[] = []
+  const conditions: Array<SQL> = [ne(videos.status, 'trash')]
   const filters = query.filters ?? {}
   if (filters.q !== undefined) {
     const pattern = `%${filters.q}%`
@@ -110,7 +166,9 @@ export async function getAdminVideoList(
       sql`exists (select 1 from ${videoTags} where ${videoTags.videoId} = ${videos.id} and ${videoTags.tagId} = ${filters.tagId})`,
     )
   }
-  const where = conditions.length > 0 ? and(...conditions) : undefined
+  const where = and(...conditions)
+  const sort = query.sort ?? DEFAULT_ADMIN_VIDEO_SORT
+  const orderBy = buildAdminVideoOrderBy(sort)
 
   const offset = (query.page - 1) * query.perPage
 
@@ -138,12 +196,7 @@ export async function getAdminVideoList(
     .leftJoin(events, eq(events.id, videos.eventId))
     .leftJoin(memberCache, eq(memberCache.sub, videos.updatedBy))
     .where(where)
-    // Newest upload first, so editing an uploaded video doesn't move it;
-    // drafts without an upload time sit among them by their last edit.
-    .orderBy(
-      sql`coalesce(${videos.publishedAt}, ${videos.updatedAt}) desc`,
-      desc(videos.id),
-    )
+    .orderBy(...orderBy)
     .limit(query.perPage)
     .offset(offset)
 

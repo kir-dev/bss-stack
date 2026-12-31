@@ -155,7 +155,7 @@ export default function SearchBox() {
     <div ref={boxRef} className="relative" role="search">
       <div
         className={
-          'inline-flex items-center gap-2 border-b border-b-(--nav-border-b) bg-(--nav-search-bg) px-[1dvw] py-[1dvh] transition-colors focus-within:border-b-(--orange)'
+          'inline-flex items-center gap-2 border-b border-b-(--nav-border-b) bg-(--nav-search-bg) px-[clamp(0.5rem,0.9vw,0.875rem)] py-[1dvh] transition-colors focus-within:border-b-(--orange)'
         }
       >
         <input
@@ -168,7 +168,7 @@ export default function SearchBox() {
           aria-expanded={open}
           role="combobox"
           aria-controls="global-search-results"
-          className="w-40 border-0 text-(--nav-search-placeholder) outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 lg:w-56"
+          className="w-[clamp(7rem,12vw,14rem)] border-0 text-(--nav-search-placeholder) outline-none focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
         />
         <svg
           xmlns="http://www.w3.org/2000/svg"
