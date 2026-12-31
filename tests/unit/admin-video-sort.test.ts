@@ -314,4 +314,19 @@ describe('ResponsiveTable rendezés', () => {
     fireEvent.click(mobileButtons[0])
     expect(onSort).toHaveBeenNthCalledWith(2, 'title')
   })
+
+  it('az asztali táblázat konténere overflow-x-auto osztályú, hogy közepes szélességen se lógjon túl az oldalon', () => {
+    const { container } = render(
+      React.createElement(ResponsiveTable<SampleRow>, {
+        columns,
+        rows,
+        emptyTitle: 'Üres',
+      }),
+    )
+
+    const table = container.querySelector('table')
+    expect(table?.parentElement?.classList.contains('overflow-x-auto')).toBe(
+      true,
+    )
+  })
 })

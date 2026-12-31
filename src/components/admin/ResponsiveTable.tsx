@@ -34,7 +34,7 @@ export function ResponsiveTable<TRow>({
 
   return (
     <>
-      <div className="hidden md:block">
+      <div className="hidden overflow-x-auto md:block">
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-(--nav-border-b) text-xs text-(--bss-text-secondary)">
