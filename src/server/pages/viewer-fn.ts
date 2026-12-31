@@ -9,6 +9,7 @@ import { resolveViewerStateFromRequest } from './viewer.ts'
 
 export interface ViewerStateDto {
   level: 'anonymous' | 'schonherz' | 'member' | 'leadership'
+  sub: string | null
   username: string | null
   loggedIn: boolean
   /** Name shown in the navbar: the member profile's full name, or the username if missing. */
@@ -31,6 +32,7 @@ export const fetchViewerState = createServerFn({ method: 'GET' }).handler(
 
     return {
       level: state.viewer.level,
+      sub: state.loggedIn ? state.viewer.sub : null,
       username: state.viewer.username,
       loggedIn: state.loggedIn,
       displayName: profile?.fullName ?? state.viewer.username,
