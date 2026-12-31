@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import ThemeToggle from '#/components/ThemeToggle.tsx'
 import SearchBox from '#/components/SearchBox.tsx'
 import UserMenu from '#/components/UserMenu.tsx'
@@ -11,9 +11,9 @@ import { fetchLiveBadge } from '#/server/pages/live-badge-fn.ts'
 import type { LiveBadgeDto } from '#/server/pages/live-badge-fn.ts'
 import { formatTimeHu } from '#/lib/format-date.ts'
 import { liveRefetchInterval } from '#/lib/live-refetch.ts'
+import { VIDEO_DROPDOWN_ITEMS } from '#/lib/video-categories.ts'
 
 const NAV_LINKS = [
-  { to: '/videos', label: 'Videók' },
   { to: '/events', label: 'Események' },
   { to: '/members', label: 'Tagok' },
   { href: 'https://tanfolyam.bsstudio.hu/', label: 'Tanfolyamok' },
@@ -79,6 +79,7 @@ export default function Navbar() {
 
         <nav className="hidden min-w-0 flex-1 xl:block">
           <div className="flex items-center gap-[clamp(0.75rem,1.1vw,1.5rem)] text-sm *:font-bold *:whitespace-nowrap 2xl:text-base">
+            <VideosDropdown />
             {NAV_LINKS.map((item) => (
               <NavLink key={item.label} item={item} className="nav-link" />
             ))}
@@ -125,6 +126,21 @@ export default function Navbar() {
       {menuOpen && (
         <nav className="border-t border-(--nav-border-b) bg-(--nav-bg) xl:hidden">
           <div className="site-width flex flex-col gap-1 py-3">
+            {VIDEO_DROPDOWN_ITEMS.map((item) => (
+              <Link
+                key={item.label}
+                to="/videos"
+                search={item.tags === undefined ? {} : { tags: [...item.tags] }}
+                onClick={() => setMenuOpen(false)}
+                className={
+                  item.tags === undefined
+                    ? 'nav-link py-2 font-bold'
+                    : 'nav-link py-1.5 pl-4 text-sm font-bold text-(--bss-text-secondary)'
+                }
+              >
+                {item.label}
+              </Link>
+            ))}
             {NAV_LINKS.map((item) => (
               <NavLink
                 key={item.label}
@@ -155,6 +171,92 @@ function liveBadgeLabel(badge: LiveBadgeDto | undefined): string | null {
     return 'ÉLŐ'
   }
   return `Hamarosan - ${formatTimeHu(new Date(badge.startsAtIso))}`
+}
+
+/** Desktop dropdown for the video categories (Videók, Előadásfelvételek, Adások). */
+function VideosDropdown() {
+  const [open, setOpen] = useState(false)
+  const containerRef = useRef<HTMLDivElement | null>(null)
+  const location = useLocation()
+  const active = location.pathname.startsWith('/videos')
+
+  // Close the menu on route change.
+  useEffect(() => {
+    setOpen(false)
+  }, [location.href])
+
+  useEffect(() => {
+    if (!open) {
+      return
+    }
+    function onPointerDown(event: MouseEvent) {
+      if (
+        containerRef.current !== null &&
+        event.target instanceof Node &&
+        containerRef.current.contains(event.target)
+      ) {
+        return
+      }
+      setOpen(false)
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className={`nav-link gap-1 font-bold ${active ? 'text-(--orange)' : ''}`}
+      >
+        Videók
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          width="14"
+          height="14"
+          viewBox="0 0 24 24"
+          fill="currentColor"
+          aria-hidden="true"
+          className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+        >
+          <path d="M12 15.5 5.5 9l1.4-1.4L12 12.7l5.1-5.1L18.5 9z" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          aria-label="Videók kategória"
+          className="absolute top-full left-0 z-50 mt-2 w-48 border border-(--nav-border-b) bg-(--popover-bg) shadow-[0_8px_24px_rgba(0,0,0,0.28)]"
+        >
+          {VIDEO_DROPDOWN_ITEMS.map((item) => (
+            <Link
+              key={item.label}
+              to="/videos"
+              search={item.tags === undefined ? {} : { tags: [...item.tags] }}
+              role="menuitem"
+              onClick={() => setOpen(false)}
+              className="block w-full px-3 py-2 text-left text-sm font-bold text-(--bss-text-secondary) hover:bg-(--nav-search-bg) hover:text-(--orange)"
+            >
+              {item.label}
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 /** Internal links highlight when active; external ones open the target directly. */
