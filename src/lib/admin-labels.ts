@@ -38,7 +38,9 @@ function toOptions(
   return Object.entries(labels).map(([value, label]) => ({ value, label }))
 }
 
-export const VIDEO_STATUS_OPTIONS = toOptions(VIDEO_STATUS_LABELS)
+export const VIDEO_STATUS_OPTIONS = toOptions(VIDEO_STATUS_LABELS).filter(
+  (option) => option.value !== 'trash',
+)
 export const EVENT_STATUS_OPTIONS = toOptions(EVENT_STATUS_LABELS)
 export const VISIBILITY_OPTIONS = Object.entries(VISIBILITY_LABELS).map(
   ([value, [icon, label]]) => ({ value, label, icon }),

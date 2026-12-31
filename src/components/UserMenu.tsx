@@ -108,7 +108,7 @@ export default function UserMenu({ viewer }: { viewer: ViewerStateDto }) {
         className="flex items-center gap-2 rounded-full py-1 pr-2 pl-1 hover:bg-[color-mix(in_srgb,var(--orange)_16%,transparent)]"
       >
         <Avatar name={name} avatarUrl={viewer.avatarUrl} />
-        <span className="hidden max-w-[14ch] truncate font-bold sm:inline">
+        <span className="hidden max-w-[10ch] truncate font-bold md:inline 2xl:max-w-[14ch]">
           {name}
         </span>
         <svg

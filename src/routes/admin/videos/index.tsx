@@ -32,6 +32,15 @@ import {
   videoStatusLabel,
 } from '#/lib/admin-labels.ts'
 import {
+  nextAdminVideoSort,
+  parseAdminVideoSort,
+  toAdminVideoSortSearchParams,
+} from '#/lib/admin-video-sort.ts'
+import type {
+  AdminVideoSortField,
+  SortDirection,
+} from '#/lib/admin-video-sort.ts'
+import {
   formatAdminDateTimeHu,
   formatCalendarDateHu,
 } from '#/lib/format-date.ts'
@@ -48,6 +57,7 @@ const loadAdminVideoList = createServerFn({ method: 'GET' })
       page: parsePaginationNumber(data['page'], 1),
       perPage: ADMIN_PAGE_SIZE,
       filters: parseAdminVideoFilters(data),
+      sort: parseAdminVideoSort(data),
     })
   })
 
@@ -65,17 +75,26 @@ type AdminVideoSearch = {
   event?: string
   tag?: string
   page?: number
+  sort?: AdminVideoSortField
+  dir?: SortDirection
 }
 
 export const Route = createFileRoute('/admin/videos/')({
-  validateSearch: (search: Record<string, unknown>): AdminVideoSearch => ({
-    q: pickString(search, 'q'),
-    status: pickString(search, 'status'),
-    visibility: pickString(search, 'visibility'),
-    event: pickString(search, 'event'),
-    tag: pickString(search, 'tag'),
-    page: parseSearchPage(search['page']),
-  }),
+  validateSearch: (search: Record<string, unknown>): AdminVideoSearch => {
+    const normalizedSort = toAdminVideoSortSearchParams(
+      parseAdminVideoSort(search),
+    )
+    return {
+      q: pickString(search, 'q'),
+      status: pickString(search, 'status'),
+      visibility: pickString(search, 'visibility'),
+      event: pickString(search, 'event'),
+      tag: pickString(search, 'tag'),
+      page: parseSearchPage(search['page']),
+      sort: normalizedSort.sort,
+      dir: normalizedSort.dir,
+    }
+  },
   loaderDeps: ({ search }) => ({ search }),
   loader: ({ deps, context }) =>
     context.queryClient.ensureQueryData({
@@ -96,6 +115,7 @@ function pickString(
 function AdminVideoListPage() {
   const navigate = Route.useNavigate()
   const search = Route.useSearch()
+  const activeSort = parseAdminVideoSort(search)
   const listQuery = useQuery({
     queryKey: ['admin-video-list', search],
     queryFn: () => loadAdminVideoList({ data: search }),
@@ -149,6 +169,17 @@ function AdminVideoListPage() {
               rows={listQuery.data.items}
               emptyTitle="Nincs találat."
               emptyDescription="Módosítsd vagy töröld a szűrőket."
+              sort={activeSort}
+              onSort={(field) => {
+                const next = nextAdminVideoSort(activeSort, field)
+                void navigate({
+                  search: (prev) => ({
+                    ...prev,
+                    ...toAdminVideoSortSearchParams(next),
+                    page: undefined,
+                  }),
+                })
+              }}
             />
             <AdminPagination
               page={listQuery.data.page}
@@ -178,11 +209,14 @@ function hasActiveFilters(search: AdminVideoSearch): boolean {
   )
 }
 
-const videoColumns: Array<AdminColumn<AdminVideoListItem>> = [
+const videoColumns: Array<
+  AdminColumn<AdminVideoListItem, AdminVideoSortField>
+> = [
   {
     key: 'title',
     header: 'Cím',
     primary: true,
+    sortable: true,
     render: (row) => (
       <span className="flex items-center gap-2">
         <img
@@ -217,38 +251,45 @@ const videoColumns: Array<AdminColumn<AdminVideoListItem>> = [
   {
     key: 'status',
     header: 'Állapot',
+    sortable: true,
     render: (row) => videoStatusLabel(row.status),
   },
   {
     key: 'visibility',
     header: 'Láthatóság',
+    sortable: true,
     render: (row) => <VideoVisibility visibility={row.visibility} />,
   },
   {
     key: 'event',
     header: 'Esemény',
+    sortable: true,
     render: (row) => row.eventTitle ?? '—',
   },
   {
     key: 'recordedAt',
     header: 'Készült',
+    sortable: true,
     render: (row) =>
       row.recordedAt !== null ? formatCalendarDateHu(row.recordedAt) : '—',
   },
   {
     key: 'publishedAt',
     header: 'Feltöltve',
+    sortable: true,
     render: (row) =>
       row.publishedAt !== null ? formatAdminDateTimeHu(row.publishedAt) : '—',
   },
   {
     key: 'views',
     header: 'Nézettség',
+    sortable: true,
     render: (row) => String(row.viewCount),
   },
   {
     key: 'updated',
     header: 'Utoljára módosította',
+    sortable: true,
     render: (row) =>
       row.updatedByName !== null
         ? `${row.updatedByName} (${formatAdminDateTimeHu(row.updatedAt)})`

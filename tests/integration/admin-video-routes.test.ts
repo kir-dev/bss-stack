@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { eq } from 'drizzle-orm'
 import {
   reachableMediaFetch,
@@ -17,6 +17,10 @@ import {
   getAdminVideoList,
   parseAdminVideoFilters,
 } from '#/server/admin/video-list.ts'
+import type {
+  AdminVideoSortField,
+  SortDirection,
+} from '#/lib/admin-video-sort.ts'
 import { auditLog, events, tags, videos } from '#/db/schema.ts'
 
 const hasTestDatabase = Boolean(process.env.TEST_DATABASE_URL)
@@ -535,7 +539,7 @@ describe.skipIf(!hasTestDatabase)('BSS-028: kapcsolatok kezelése', () => {
 })
 
 describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
-  it('parseAdminVideoFilters ismeretlen értékeket eldob', () => {
+  it('parseAdminVideoFilters ismeretlen és lomtár értékeket eldob, az aktív státuszokat elfogadja', () => {
     expect(
       parseAdminVideoFilters({
         q: ' bstv ',
@@ -549,9 +553,15 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
       visibility: 'public',
       tagId: '00000000-0000-4000-8000-000000000009',
     })
+
+    expect(parseAdminVideoFilters({ status: 'trash' })).toEqual({})
+
+    for (const status of ['draft', 'published', 'archived'] as const) {
+      expect(parseAdminVideoFilters({ status })).toEqual({ status })
+    }
   })
 
-  it('a lista státusz, láthatóság, keresés és címké szerint szűr', async () => {
+  it('a lista kizárja a lomtárat, és státusz, láthatóság, keresés és címke szerint szűr', async () => {
     const ctx = await setupAdminApiTest('bss vidlist')
     const seededTag = (
       await ctx.db
@@ -576,8 +586,14 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
           visibility: 'bss',
         },
         {
+          slug: 'lista-archived',
+          title: 'Archivált videó',
+          status: 'archived',
+          visibility: 'schonherz',
+        },
+        {
           slug: 'lista-trash',
-          title: 'Lomtári videó',
+          title: 'Lomtári keresés videó',
           status: 'trash',
           visibility: 'schonherz',
           trashedAt: new Date(),
@@ -591,6 +607,33 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
       filters: parseAdminVideoFilters({}),
     })
     expect(all.total).toBe(3)
+    expect(all.items.map((item) => item.slug)).not.toContain('lista-trash')
+    expect(all.items.map((item) => item.slug).sort()).toEqual([
+      'lista-archived',
+      'lista-draft',
+      'lista-publikus',
+    ])
+
+    const parsedTrash = await getAdminVideoList(ctx.db, {
+      page: 1,
+      perPage: 25,
+      filters: parseAdminVideoFilters({ status: 'trash' }),
+    })
+    expect(parsedTrash.total).toBe(3)
+    expect(parsedTrash.items.some((item) => item.status === 'trash')).toBe(
+      false,
+    )
+    expect(parsedTrash.items.map((item) => item.slug)).not.toContain(
+      'lista-trash',
+    )
+
+    const rawTrash = await getAdminVideoList(ctx.db, {
+      page: 1,
+      perPage: 25,
+      filters: { status: 'trash' },
+    })
+    expect(rawTrash.items.some((item) => item.status === 'trash')).toBe(false)
+    expect(rawTrash.items.map((item) => item.slug)).not.toContain('lista-trash')
 
     const drafts = await getAdminVideoList(ctx.db, {
       page: 1,
@@ -599,13 +642,20 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
     })
     expect(drafts.items.map((item) => item.slug)).toEqual(['lista-draft'])
 
+    const archived = await getAdminVideoList(ctx.db, {
+      page: 1,
+      perPage: 25,
+      filters: parseAdminVideoFilters({ status: 'archived' }),
+    })
+    expect(archived.items.map((item) => item.slug)).toEqual(['lista-archived'])
+
     const schonherzOnly = await getAdminVideoList(ctx.db, {
       page: 1,
       perPage: 25,
       filters: parseAdminVideoFilters({ visibility: 'schonherz' }),
     })
     expect(schonherzOnly.items.map((item) => item.slug)).toEqual([
-      'lista-trash',
+      'lista-archived',
     ])
 
     const bySearch = await getAdminVideoList(ctx.db, {
@@ -614,6 +664,14 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
       filters: parseAdminVideoFilters({ q: 'keresés' }),
     })
     expect(bySearch.items.map((item) => item.slug)).toEqual(['lista-publikus'])
+
+    const byTrashOnlySearch = await getAdminVideoList(ctx.db, {
+      page: 1,
+      perPage: 25,
+      filters: parseAdminVideoFilters({ q: 'Lomtári' }),
+    })
+    expect(byTrashOnlySearch.total).toBe(0)
+    expect(byTrashOnlySearch.items).toEqual([])
 
     await ctx.db.execute(
       `insert into video_tags (video_id, tag_id) values ('${seedRows[0].id}', '${seededTag.id}')`,
@@ -626,7 +684,7 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
     expect(byTag.items.map((item) => item.slug)).toEqual(['lista-publikus'])
   })
 
-  it('a lista feltöltési idő szerint rendez, a piszkozat a módosítása szerint kerül közéjük', async () => {
+  it('a lista alapértelmezetten módosítás ideje (updatedAt) szerint csökkenő sorrendben rendez', async () => {
     const ctx = await setupAdminApiTest('bss vidorder')
     await ctx.db.insert(videos).values([
       {
@@ -660,9 +718,9 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
       filters: parseAdminVideoFilters({}),
     })
     expect(list.items.map((item) => item.slug)).toEqual([
+      'sorrend-regi',
       'sorrend-uj',
       'sorrend-draft',
-      'sorrend-regi',
     ])
   })
 
@@ -738,3 +796,371 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
     expect(audits.at(0)?.action).toBe('create')
   })
 })
+
+describe.skipIf(!hasTestDatabase)(
+  'BSS-028: admin lista 8 oszlopos rendezés',
+  () => {
+    let ctx: Awaited<ReturnType<typeof setupAdminApiTest>>
+
+    async function sortedSlugs(field: AdminVideoSortField, dir: SortDirection) {
+      const list = await getAdminVideoList(ctx.db, {
+        page: 1,
+        perPage: 25,
+        sort: { field, dir },
+      })
+      return list.items.map((item) => item.slug)
+    }
+
+    beforeAll(async () => {
+      ctx = await setupAdminApiTest('bss_vidsort')
+
+      const [eventAlpha, eventBeta] = await ctx.db
+        .insert(events)
+        .values([
+          {
+            slug: 'sort-event-alpha',
+            title: 'Alpha',
+            startDate: '2025-01-01',
+            status: 'published',
+          },
+          {
+            slug: 'sort-event-beta',
+            title: 'Beta',
+            startDate: '2025-02-01',
+            status: 'published',
+          },
+        ])
+        .returning()
+
+      await ctx.db.insert(videos).values([
+        {
+          slug: 'sort-v1',
+          title: 'Beta videó',
+          status: 'published',
+          visibility: 'bss',
+          eventId: eventBeta.id,
+          recordedAt: '2024-05-10',
+          publishedAt: new Date('2026-04-01T10:00:00Z'),
+          viewCount: 50,
+          updatedAt: new Date('2025-01-15T10:00:00Z'),
+        },
+        {
+          slug: 'sort-v2',
+          title: 'alpha videó',
+          status: 'archived',
+          visibility: 'schonherz',
+          eventId: null,
+          recordedAt: '2025-11-20',
+          publishedAt: new Date('2025-02-01T10:00:00Z'),
+          viewCount: 200,
+          updatedAt: new Date('2026-06-15T10:00:00Z'),
+        },
+        {
+          slug: 'sort-v3',
+          title: 'gamma videó',
+          status: 'draft',
+          visibility: 'public',
+          eventId: eventAlpha.id,
+          recordedAt: null,
+          publishedAt: null,
+          viewCount: 0,
+          updatedAt: new Date('2026-01-15T10:00:00Z'),
+        },
+      ])
+    })
+
+    it('title: kis-/nagybetű-érzéketlen ábécé sorrend asc és desc irányban', async () => {
+      expect(await sortedSlugs('title', 'asc')).toEqual([
+        'sort-v2',
+        'sort-v1',
+        'sort-v3',
+      ])
+      expect(await sortedSlugs('title', 'desc')).toEqual([
+        'sort-v3',
+        'sort-v1',
+        'sort-v2',
+      ])
+    })
+
+    it('status: magyar címke sorrend (Archivált, Piszkozat, Publikált) asc és desc irányban', async () => {
+      expect(await sortedSlugs('status', 'asc')).toEqual([
+        'sort-v2',
+        'sort-v3',
+        'sort-v1',
+      ])
+      expect(await sortedSlugs('status', 'desc')).toEqual([
+        'sort-v1',
+        'sort-v3',
+        'sort-v2',
+      ])
+    })
+
+    it('visibility: magyar címke sorrend (BSS-tagok, Nyilvános, Schönherz) asc és desc irányban', async () => {
+      expect(await sortedSlugs('visibility', 'asc')).toEqual([
+        'sort-v1',
+        'sort-v3',
+        'sort-v2',
+      ])
+      expect(await sortedSlugs('visibility', 'desc')).toEqual([
+        'sort-v2',
+        'sort-v3',
+        'sort-v1',
+      ])
+    })
+
+    it('event: esemény címe szerint rendez, a null esemény mindkét irányban utolsó (NULLS LAST)', async () => {
+      expect(await sortedSlugs('event', 'asc')).toEqual([
+        'sort-v3',
+        'sort-v1',
+        'sort-v2',
+      ])
+      expect(await sortedSlugs('event', 'desc')).toEqual([
+        'sort-v1',
+        'sort-v3',
+        'sort-v2',
+      ])
+    })
+
+    it('recordedAt: felvétel dátuma szerint rendez, a null mindkét irányban utolsó (NULLS LAST)', async () => {
+      expect(await sortedSlugs('recordedAt', 'asc')).toEqual([
+        'sort-v1',
+        'sort-v2',
+        'sort-v3',
+      ])
+      expect(await sortedSlugs('recordedAt', 'desc')).toEqual([
+        'sort-v2',
+        'sort-v1',
+        'sort-v3',
+      ])
+    })
+
+    it('publishedAt: publikálás ideje szerint rendez, a null piszkozat mindkét irányban utolsó (NULLS LAST)', async () => {
+      expect(await sortedSlugs('publishedAt', 'asc')).toEqual([
+        'sort-v2',
+        'sort-v1',
+        'sort-v3',
+      ])
+      expect(await sortedSlugs('publishedAt', 'desc')).toEqual([
+        'sort-v1',
+        'sort-v2',
+        'sort-v3',
+      ])
+    })
+
+    it('views: megtekintésszám szerint numerikusan rendez asc és desc irányban', async () => {
+      expect(await sortedSlugs('views', 'asc')).toEqual([
+        'sort-v3',
+        'sort-v1',
+        'sort-v2',
+      ])
+      expect(await sortedSlugs('views', 'desc')).toEqual([
+        'sort-v2',
+        'sort-v1',
+        'sort-v3',
+      ])
+    })
+
+    it('updated: módosítás ideje (updatedAt) szerint rendez asc és desc irányban', async () => {
+      expect(await sortedSlugs('updated', 'asc')).toEqual([
+        'sort-v1',
+        'sort-v3',
+        'sort-v2',
+      ])
+      expect(await sortedSlugs('updated', 'desc')).toEqual([
+        'sort-v2',
+        'sort-v3',
+        'sort-v1',
+      ])
+    })
+  },
+)
+
+describe.skipIf(!hasTestDatabase)(
+  'BSS-028: admin lista magyar ékezetes rendezés (hu-x-icu)',
+  () => {
+    let ctx: Awaited<ReturnType<typeof setupAdminApiTest>>
+
+    const expectedAscTitles = [
+      'Alma',
+      'Árvíz',
+      'Építés',
+      'Est',
+      'Ozora',
+      'Ősz',
+      'Zebra',
+    ]
+
+    beforeAll(async () => {
+      ctx = await setupAdminApiTest('bss_vidhusort')
+
+      const insertedEvents = await ctx.db
+        .insert(events)
+        .values([
+          {
+            slug: 'hu-evt-zebra',
+            title: 'Zebra',
+            startDate: '2025-01-01',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-osz',
+            title: 'Ősz',
+            startDate: '2025-01-02',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-alma',
+            title: 'Alma',
+            startDate: '2025-01-03',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-epites',
+            title: 'Építés',
+            startDate: '2025-01-04',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-ozora',
+            title: 'Ozora',
+            startDate: '2025-01-05',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-arviz',
+            title: 'Árvíz',
+            startDate: '2025-01-06',
+            status: 'published',
+          },
+          {
+            slug: 'hu-evt-est',
+            title: 'Est',
+            startDate: '2025-01-07',
+            status: 'published',
+          },
+        ])
+        .returning()
+
+      const eventByTitle = new Map(
+        insertedEvents.map((event) => [event.title, event.id]),
+      )
+
+      const publishedAt = new Date('2026-01-01T10:00:00Z')
+
+      await ctx.db.insert(videos).values([
+        {
+          slug: 'hu-v-zebra',
+          title: 'Zebra',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Zebra') ?? null,
+        },
+        {
+          slug: 'hu-v-arviz',
+          title: 'Árvíz',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Árvíz') ?? null,
+        },
+        {
+          slug: 'hu-v-est',
+          title: 'Est',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Est') ?? null,
+        },
+        {
+          slug: 'hu-v-osz',
+          title: 'Ősz',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Ősz') ?? null,
+        },
+        {
+          slug: 'hu-v-alma',
+          title: 'Alma',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Alma') ?? null,
+        },
+        {
+          slug: 'hu-v-epites',
+          title: 'Építés',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Építés') ?? null,
+        },
+        {
+          slug: 'hu-v-ozora',
+          title: 'Ozora',
+          status: 'published',
+          visibility: 'public',
+          publishedAt,
+          eventId: eventByTitle.get('Ozora') ?? null,
+        },
+      ])
+    })
+
+    it('title: az ékezetes magyar címeket magyar ábécé szerint rendezi asc és desc irányban', async () => {
+      const ascList = await getAdminVideoList(ctx.db, {
+        page: 1,
+        perPage: 25,
+        sort: { field: 'title', dir: 'asc' },
+      })
+      expect(ascList.items.map((item) => item.title)).toEqual(expectedAscTitles)
+
+      const descList = await getAdminVideoList(ctx.db, {
+        page: 1,
+        perPage: 25,
+        sort: { field: 'title', dir: 'desc' },
+      })
+      expect(descList.items.map((item) => item.title)).toEqual(
+        [...expectedAscTitles].reverse(),
+      )
+    })
+
+    it('event: az ékezetes eseménycímeket magyar ábécé szerint rendezi, a null esemény utolsó marad', async () => {
+      const [noEventVideo] = await ctx.db
+        .insert(videos)
+        .values({
+          slug: 'hu-v-no-event',
+          title: 'Zzzz esemény nélküli',
+          status: 'published',
+          visibility: 'public',
+          publishedAt: new Date('2026-01-01T10:00:00Z'),
+          eventId: null,
+        })
+        .returning()
+
+      try {
+        const ascList = await getAdminVideoList(ctx.db, {
+          page: 1,
+          perPage: 25,
+          sort: { field: 'event', dir: 'asc' },
+        })
+        expect(ascList.items.map((item) => item.eventTitle)).toEqual([
+          ...expectedAscTitles,
+          null,
+        ])
+
+        const descList = await getAdminVideoList(ctx.db, {
+          page: 1,
+          perPage: 25,
+          sort: { field: 'event', dir: 'desc' },
+        })
+        expect(descList.items.map((item) => item.eventTitle)).toEqual([
+          ...[...expectedAscTitles].reverse(),
+          null,
+        ])
+      } finally {
+        await ctx.db.delete(videos).where(eq(videos.id, noEventVideo.id))
+      }
+    })
+  },
+)

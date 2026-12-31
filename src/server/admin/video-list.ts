@@ -1,12 +1,15 @@
-import { and, desc, eq, ilike, or, sql } from 'drizzle-orm'
-import type { SQL } from 'drizzle-orm'
+import { and, desc, eq, ilike, ne, or, sql } from 'drizzle-orm'
+import type { SQL, SQLWrapper } from 'drizzle-orm'
 import { events, memberCache, tags, videoTags, videos } from '#/db/schema.ts'
+import { VIDEO_STATUS_LABELS, VISIBILITY_LABELS } from '#/lib/admin-labels.ts'
+import { DEFAULT_ADMIN_VIDEO_SORT } from '#/lib/admin-video-sort.ts'
+import type { AdminVideoSort, SortDirection } from '#/lib/admin-video-sort.ts'
 import type { Executor } from '#/server/shared/db-executor.ts'
 import { videoThumbnailUrl } from '#/server/media/video-media.ts'
 
 export const ADMIN_PAGE_SIZES = [10, 25, 50, 100] as const
 
-const CONTENT_STATUSES = ['draft', 'published', 'archived', 'trash'] as const
+const CONTENT_STATUSES = ['draft', 'published', 'archived'] as const
 const VISIBILITIES = ['public', 'schonherz', 'bss'] as const
 
 export interface AdminVideoListFilters {
@@ -38,6 +41,7 @@ export interface AdminVideoListQuery {
   page: number
   perPage: number
   filters?: AdminVideoListFilters
+  sort?: AdminVideoSort
 }
 
 /** Parse URL values; an unknown filter value falls back to the default state. */
@@ -73,17 +77,91 @@ export function parseAdminVideoFilters(raw: {
   return filters
 }
 
+function orderByDirection(
+  expr: SQLWrapper,
+  dir: SortDirection,
+  options?: { nullsLast?: boolean },
+): SQL {
+  const direction = dir === 'asc' ? sql`asc` : sql`desc`
+  return options?.nullsLast
+    ? sql`${expr} ${direction} nulls last`
+    : sql`${expr} ${direction}`
+}
+
+function buildLabelCaseSql(
+  column: SQLWrapper,
+  entries: ReadonlyArray<readonly [string, string]>,
+): SQL {
+  const branches = entries.map(
+    ([value, label]) => sql`when ${value} then ${label}`,
+  )
+  return sql`(case ${column}::text ${sql.join(branches, sql` `)} else ${column}::text end) collate "hu-x-icu"`
+}
+
+export function buildAdminVideoOrderBy(sort: AdminVideoSort): Array<SQL> {
+  const { dir } = sort
+  const primary = ((): Array<SQL> => {
+    switch (sort.field) {
+      case 'title':
+        return [
+          orderByDirection(
+            sql`lower(${videos.title} collate "hu-x-icu") collate "hu-x-icu"`,
+            dir,
+          ),
+          orderByDirection(sql`${videos.title} collate "hu-x-icu"`, dir),
+        ]
+      case 'status': {
+        const label = buildLabelCaseSql(
+          videos.status,
+          Object.entries(VIDEO_STATUS_LABELS),
+        )
+        return [orderByDirection(label, dir)]
+      }
+      case 'visibility': {
+        const label = buildLabelCaseSql(
+          videos.visibility,
+          Object.entries(VISIBILITY_LABELS).map(
+            ([value, [, text]]) => [value, text] as const,
+          ),
+        )
+        return [orderByDirection(label, dir)]
+      }
+      case 'event':
+        return [
+          orderByDirection(
+            sql`lower(${events.title} collate "hu-x-icu") collate "hu-x-icu"`,
+            dir,
+            { nullsLast: true },
+          ),
+          orderByDirection(sql`${events.title} collate "hu-x-icu"`, dir, {
+            nullsLast: true,
+          }),
+        ]
+      case 'recordedAt':
+        return [orderByDirection(videos.recordedAt, dir, { nullsLast: true })]
+      case 'publishedAt':
+        return [orderByDirection(videos.publishedAt, dir, { nullsLast: true })]
+      case 'views':
+        return [orderByDirection(videos.viewCount, dir)]
+      case 'updated':
+        return [orderByDirection(videos.updatedAt, dir)]
+    }
+  })()
+
+  return [...primary, desc(videos.id)]
+}
+
 export async function getAdminVideoList(
   executor: Executor,
   query: AdminVideoListQuery,
 ): Promise<{
-  items: AdminVideoListItem[]
+  items: Array<AdminVideoListItem>
   total: number
   page: number
   perPage: number
   totalPages: number
 }> {
-  const conditions: SQL[] = []
+  const conditions: Array<SQL> = [ne(videos.status, 'trash')]
   const filters = query.filters ?? {}
   if (filters.q !== undefined) {
     const pattern = `%${filters.q}%`
@@ -110,7 +188,9 @@ export async function getAdminVideoList(
       sql`exists (select 1 from ${videoTags} where ${videoTags.videoId} = ${videos.id} and ${videoTags.tagId} = ${filters.tagId})`,
     )
   }
-  const where = conditions.length > 0 ? and(...conditions) : undefined
+  const where = and(...conditions)
+  const sort = query.sort ?? DEFAULT_ADMIN_VIDEO_SORT
+  const orderBy = buildAdminVideoOrderBy(sort)
 
   const offset = (query.page - 1) * query.perPage
 
@@ -138,12 +218,7 @@ export async function getAdminVideoList(
     .leftJoin(events, eq(events.id, videos.eventId))
     .leftJoin(memberCache, eq(memberCache.sub, videos.updatedBy))
     .where(where)
-    // Newest upload first, so editing an uploaded video doesn't move it;
-    // drafts without an upload time sit among them by their last edit.
-    .orderBy(
-      sql`coalesce(${videos.publishedAt}, ${videos.updatedAt}) desc`,
-      desc(videos.id),
-    )
+    .orderBy(...orderBy)
     .limit(query.perPage)
     .offset(offset)
 
