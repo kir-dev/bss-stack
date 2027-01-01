@@ -753,6 +753,77 @@ describe.skipIf(!hasTestDatabase)('BSS-028: admin lista szűrők', () => {
     ).toBeNull()
   })
 
+  it('a részletmodul a piszkozat média-előnézeti URL-jeit is visszaadja szerver és YouTube forrásra', async () => {
+    const ctx = await setupAdminApiTest('bss_vidpreview')
+    const created = await handleAdminVideoRoutes(
+      jsonRequest(ctx.memberToken, '/api/admin/videos', {
+        title: 'Előnézeti piszkozat',
+      }),
+      'create',
+      undefined,
+      depsFor(ctx),
+    )
+    expect(created.status).toBe(200)
+    const videoId = String((await responseBody(created)).payload['id'])
+
+    const initial = await getAdminVideoDetail(ctx.db, videoId)
+    expect(initial).not.toBeNull()
+    expect(initial!.status).toBe('draft')
+    expect(initial!.videoUrl).toBeNull()
+    expect(initial!.hqUrl).toBeNull()
+    expect(initial!.lqUrl).toBeNull()
+    expect(initial!.thumbnailUrl).toBeNull()
+    expect(initial!.keyframeUrl).toBeNull()
+    expect(initial!.embedUrl).toBeNull()
+
+    const serverUpdate = await handleAdminVideoRoutes(
+      jsonRequest(ctx.memberToken, `/api/admin/videos/${videoId}/update`, {
+        version: 1,
+        mediaSource: 'server',
+        encodingGroup: '16a9_HD',
+        hasHq: true,
+        hasLq: true,
+        baseFilename: 'preview_draft',
+      }),
+      'update',
+      videoId,
+      depsFor(ctx),
+    )
+    expect(serverUpdate.status).toBe(200)
+
+    const serverDetail = await getAdminVideoDetail(ctx.db, videoId)
+    expect(serverDetail).not.toBeNull()
+    expect(serverDetail!.status).toBe('draft')
+    expect(serverDetail!.videoUrl).not.toBeNull()
+    expect(serverDetail!.hqUrl).not.toBeNull()
+    expect(serverDetail!.lqUrl).not.toBeNull()
+    expect(serverDetail!.thumbnailUrl).not.toBeNull()
+    expect(serverDetail!.keyframeUrl).not.toBeNull()
+    expect(serverDetail!.embedUrl).toBeNull()
+
+    const youtubeUpdate = await handleAdminVideoRoutes(
+      jsonRequest(ctx.memberToken, `/api/admin/videos/${videoId}/update`, {
+        version: 2,
+        mediaSource: 'youtube',
+        youtubeUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      }),
+      'update',
+      videoId,
+      depsFor(ctx),
+    )
+    expect(youtubeUpdate.status).toBe(200)
+
+    const youtubeDetail = await getAdminVideoDetail(ctx.db, videoId)
+    expect(youtubeDetail).not.toBeNull()
+    expect(youtubeDetail!.status).toBe('draft')
+    expect(youtubeDetail!.embedUrl).toContain('dQw4w9WgXcQ')
+    expect(youtubeDetail!.thumbnailUrl).not.toBeNull()
+    expect(youtubeDetail!.keyframeUrl).not.toBeNull()
+    expect(youtubeDetail!.videoUrl).toBeNull()
+    expect(youtubeDetail!.hqUrl).toBeNull()
+    expect(youtubeDetail!.lqUrl).toBeNull()
+  })
+
   it('a szerkesztő a tagok felhasználónevét is megkapja', async () => {
     const ctx = await setupAdminApiTest('bss_videditoropts')
     const options = await getAdminVideoEditorOptions(ctx.db)

@@ -18,17 +18,20 @@ export default function YoutubePlayer({
   posterUrl,
   title,
   startTime,
+  countView = true,
 }: Readonly<{
   videoId: string
   embedUrl: string
   posterUrl: string | null
   title: string
   startTime?: number
+  countView?: boolean
 }>) {
   const [isLoaded, setIsLoaded] = useState(false)
 
   function load() {
     setIsLoaded(true)
+    if (!countView) return
     void fetch(`/api/videos/${videoId}/view`, { method: 'POST' }).catch(
       () => {},
     )
