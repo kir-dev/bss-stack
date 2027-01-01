@@ -9,6 +9,7 @@ import { getDefaultDb } from '#/server/auth/session-store.ts'
 import { stringInput } from '#/server/shared/server-fn-input.ts'
 import Thumbnail from '#/components/Thumbnail.tsx'
 import { memberSlug } from '#/lib/member-slug.ts'
+import { parseRoleSearchQuery } from '#/lib/search-query.ts'
 import { noindexHead } from '#/lib/seo.ts'
 
 const SEARCH_TABS = [
@@ -26,7 +27,9 @@ const loadSearchResults = createServerFn({ method: 'GET' })
     const { viewer } = await resolveViewerStateFromRequest(getRequest())
     const db = await getDefaultDb()
 
-    return search(db, viewer, query, { limitPerType: 10 })
+    return search(db, viewer, query, {
+      limitPerType: parseRoleSearchQuery(query) !== null ? 50 : 10,
+    })
   })
 
 const loadVideoHits = createServerFn({ method: 'GET' })

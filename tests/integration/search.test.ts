@@ -5,9 +5,11 @@ import {
   searchVideosDetailed,
   MIN_QUERY_LENGTH,
 } from '#/server/search/service.ts'
+import { anonymousViewer } from '#/server/auth/viewer.ts'
 import type { Viewer } from '#/server/auth/viewer.ts'
 import { FakeClock } from '#/lib/clock.ts'
 import {
+  eventStaff,
   events,
   memberCache,
   staffRoles,
@@ -427,5 +429,222 @@ describe.skipIf(!hasTestDatabase)('YouTube-videók a keresésben', () => {
       thumbnailUrl: 'https://i.ytimg.com/vi/aBcDeFgHiJk/mqdefault.jpg',
       keyframeUrl: 'https://i.ytimg.com/vi/aBcDeFgHiJk/hqdefault.jpg',
     })
+  })
+})
+
+describe.skipIf(!hasTestDatabase)('szerep:<szerepnev> keresőoperátor', () => {
+  async function seedRoleSearchFixture(
+    db: NodePgDatabase<Record<string, never>>,
+  ) {
+    const [opRole] = await db
+      .insert(staffRoles)
+      .values({ name: 'Operatőr', normalizedName: 'operatőr' })
+      .returning()
+    const [vagoRole] = await db
+      .insert(staffRoles)
+      .values({ name: 'Vágó', normalizedName: 'vágó' })
+      .returning()
+
+    const mOpPublic = 'm-op-public'
+    const mOpBssOnly = 'm-op-bss-only'
+    const mOpEventOnly = 'm-op-event-only'
+
+    await db.insert(memberCache).values([
+      {
+        sub: mOpPublic,
+        username: 'op_public',
+        fullName: 'Kovács Anna',
+        membershipStatus: 'MEMBER',
+      },
+      {
+        sub: mOpBssOnly,
+        username: 'op_bss_only',
+        fullName: 'Szabó Péter',
+        membershipStatus: 'MEMBER',
+      },
+      {
+        sub: mOpEventOnly,
+        username: 'op_event_only',
+        fullName: 'Tóth Eszter',
+        membershipStatus: 'MEMBER',
+      },
+    ])
+
+    const [evWithOp] = await db
+      .insert(events)
+      .values({
+        slug: 'nyari-fesztival-2026',
+        title: 'Nyári Fesztivál',
+        startDate: '2026-06-15',
+        status: 'published',
+      })
+      .returning()
+    const [evOther] = await db
+      .insert(events)
+      .values({
+        slug: 'oszi-talalkozo-2026',
+        title: 'Őszi Találkozó',
+        startDate: '2026-09-10',
+        status: 'published',
+      })
+      .returning()
+
+    await db.insert(eventStaff).values([
+      { eventId: evWithOp.id, roleId: opRole.id, memberSub: mOpEventOnly },
+      { eventId: evOther.id, roleId: vagoRole.id, memberSub: mOpPublic },
+    ])
+
+    const vidOpPublic = await seedVideo(db, {
+      slug: 'vid-op-public',
+      title: 'Nyitóbeszéd',
+      visibility: 'public',
+      status: 'published',
+      publishedAt: new Date('2026-07-02T10:00:00Z'),
+    })
+    const vidOpBss = await seedVideo(db, {
+      slug: 'vid-op-bss',
+      title: 'Belső felvétel',
+      visibility: 'bss',
+      status: 'published',
+      publishedAt: new Date('2026-07-03T10:00:00Z'),
+    })
+    const vidVago = await seedVideo(db, {
+      slug: 'vid-vago',
+      title: 'Összefoglaló',
+      visibility: 'public',
+      status: 'published',
+      publishedAt: new Date('2026-07-01T10:00:00Z'),
+    })
+    const vidOpDraft = await seedVideo(db, {
+      slug: 'vid-op-draft',
+      title: 'Piszkozat felvétel',
+      visibility: 'public',
+      status: 'draft',
+      publishedAt: null,
+    })
+
+    await db.insert(videoStaff).values([
+      { videoId: vidOpPublic.id, roleId: opRole.id, memberSub: mOpPublic },
+      { videoId: vidOpBss.id, roleId: opRole.id, memberSub: mOpBssOnly },
+      { videoId: vidVago.id, roleId: vagoRole.id, memberSub: mOpPublic },
+      { videoId: vidOpDraft.id, roleId: opRole.id, memberSub: mOpPublic },
+    ])
+
+    return {
+      opRole,
+      vagoRole,
+      mOpPublic,
+      mOpBssOnly,
+      mOpEventOnly,
+      evWithOp,
+      evOther,
+      vidOpPublic,
+      vidOpBss,
+      vidVago,
+      vidOpDraft,
+    }
+  }
+
+  it('visszaadja a szerephez tartozó publikált videókat, eseményeket és egyedi tagokat', async () => {
+    const db = await setupDb()
+    const f = await seedRoleSearchFixture(db)
+
+    const result = await search(db, memberViewer, 'szerep:Operatőr')
+
+    const videoIds = result.videos.map((v) => v.item.id)
+    expect(videoIds).toHaveLength(2)
+    expect(videoIds.slice().sort()).toEqual(
+      [f.vidOpPublic.id, f.vidOpBss.id].sort(),
+    )
+    expect(videoIds).not.toContain(f.vidVago.id)
+    expect(videoIds).not.toContain(f.vidOpDraft.id)
+
+    const eventIds = result.events.map((e) => e.item.id)
+    expect(eventIds).toEqual([f.evWithOp.id])
+    expect(eventIds).not.toContain(f.evOther.id)
+
+    const memberSubs = result.members.map((m) => m.item.sub)
+    expect(memberSubs).toHaveLength(3)
+    expect(new Set(memberSubs).size).toBe(3)
+    expect(memberSubs.slice().sort()).toEqual(
+      [f.mOpPublic, f.mOpBssOnly, f.mOpEventOnly].sort(),
+    )
+
+    expect(result.tags).toEqual([])
+  })
+
+  it('kisbetű-, nagybetű- és ékezet-függetlenül egyezik (SZEREP: operator)', async () => {
+    const db = await setupDb()
+    await seedRoleSearchFixture(db)
+
+    const exact = await search(db, memberViewer, 'szerep:Operatőr')
+    const normalized = await search(db, memberViewer, 'SZEREP: operator')
+
+    expect(normalized.videos.map((v) => v.item.id)).toEqual(
+      exact.videos.map((v) => v.item.id),
+    )
+    expect(normalized.videos).toHaveLength(2)
+    expect(normalized.events.map((e) => e.item.id)).toEqual(
+      exact.events.map((e) => e.item.id),
+    )
+    expect(normalized.events).toHaveLength(1)
+    expect(normalized.members.map((m) => m.item.sub)).toEqual(
+      exact.members.map((m) => m.item.sub),
+    )
+    expect(normalized.members).toHaveLength(3)
+    expect(normalized.tags).toEqual([])
+  })
+
+  it('érvényesíti a néző láthatósági jogosultságait videókra és tagokra is', async () => {
+    const db = await setupDb()
+    const f = await seedRoleSearchFixture(db)
+
+    const result = await search(db, anonymousViewer(), 'szerep:Operatőr')
+
+    expect(result.videos.map((v) => v.item.id)).toEqual([f.vidOpPublic.id])
+    expect(result.events.map((e) => e.item.id)).toEqual([f.evWithOp.id])
+
+    const memberSubs = result.members.map((m) => m.item.sub)
+    expect(memberSubs).toHaveLength(2)
+    expect(memberSubs.slice().sort()).toEqual(
+      [f.mOpPublic, f.mOpEventOnly].sort(),
+    )
+    expect(memberSubs).not.toContain(f.mOpBssOnly)
+    expect(result.tags).toEqual([])
+  })
+
+  it('ismeretlen szerep esetén minden kategória üres', async () => {
+    const db = await setupDb()
+    await seedRoleSearchFixture(db)
+
+    const result = await search(db, memberViewer, 'szerep:NemLetezoSzerep')
+
+    expect(result).toEqual({
+      videos: [],
+      events: [],
+      members: [],
+      tags: [],
+    })
+  })
+
+  it('searchVideosDetailed támogatja a szerep: operátort láthatósággal együtt', async () => {
+    const db = await setupDb()
+    const f = await seedRoleSearchFixture(db)
+
+    const memberDetailed = await searchVideosDetailed(db, {
+      viewer: memberViewer,
+      query: 'szerep:Operatőr',
+    })
+    expect(memberDetailed.total).toBe(2)
+    expect(memberDetailed.items.map((v) => v.id).sort()).toEqual(
+      [f.vidOpPublic.id, f.vidOpBss.id].sort(),
+    )
+
+    const anonDetailed = await searchVideosDetailed(db, {
+      viewer: anonymousViewer(),
+      query: 'szerep:Operatőr',
+    })
+    expect(anonDetailed.total).toBe(1)
+    expect(anonDetailed.items.map((v) => v.id)).toEqual([f.vidOpPublic.id])
   })
 })
