@@ -29,6 +29,7 @@ import {
   WarningList,
 } from '#/components/admin/Alerts.tsx'
 import { AdminSearchSelect } from '#/components/admin/SearchSelect.tsx'
+import { AdminVideoMediaPreview } from '#/components/admin/AdminVideoMediaPreview.tsx'
 import { StaffListEditor } from '#/components/admin/StaffListEditor.tsx'
 import { VideoVisibility } from '#/components/admin/VideoVisibility.tsx'
 import { postJson } from '#/lib/admin-api.ts'
@@ -236,8 +237,9 @@ function VideoEditor({
   )
 
   const [busy, setBusy] = useState(false)
-  // The reload after publishing would drop anything typed meanwhile.
-  const [publishing, setPublishing] = useState(false)
+  // A reload after saving or publishing remounts the editor, which would drop
+  // anything typed meanwhile.
+  const [reloading, setReloading] = useState(false)
   const [problems, setProblems] = useState<string[]>([])
   const [loginUrl, setLoginUrl] = useState<string | null>(null)
   const [conflictMessage, setConflictMessage] = useState<string | null>(null)
@@ -247,6 +249,15 @@ function VideoEditor({
   const staffDirty = JSON.stringify(staff) !== savedStaffSnapshot
   const relatedDirty = JSON.stringify(relatedIds) !== savedRelatedSnapshot
   const isDirty = formDirty || tagsDirty || staffDirty || relatedDirty
+
+  const savedDetailForm = formFromDetail(detail)
+  const mediaDirty =
+    form.mediaSource !== savedDetailForm.mediaSource ||
+    form.youtubeUrl !== savedDetailForm.youtubeUrl ||
+    form.encodingGroup !== savedDetailForm.encodingGroup ||
+    form.hasHq !== savedDetailForm.hasHq ||
+    form.hasLq !== savedDetailForm.hasLq ||
+    form.baseFilename !== savedDetailForm.baseFilename
 
   useEffect(() => {
     if (!isDirty) return
@@ -378,7 +389,9 @@ function VideoEditor({
    * Saves every section with unsaved changes, asking first when more than one
    * section is affected. False when that was declined or a save failed.
    */
-  async function saveAll(): Promise<boolean> {
+  async function saveAll({
+    reload = true,
+  }: { reload?: boolean } = {}): Promise<boolean> {
     // Basic fields go last: their save may return warnings, which should be
     // the message left on screen.
     const pending = [
@@ -405,16 +418,37 @@ function VideoEditor({
       )
       if (!saved) return false
     }
+    if (reload) {
+      setBusy(true)
+      setReloading(true)
+      try {
+        await onReload()
+      } finally {
+        setReloading(false)
+        setBusy(false)
+      }
+    }
     return true
   }
 
   async function publish() {
-    setPublishing(true)
-    const published =
-      (await saveAll()) && (await call('publish', {}, 'Videó publikálva.'))
-    // The server sets the status and the upload date.
-    if (published) await onReload()
-    setPublishing(false)
+    setReloading(true)
+    try {
+      const published =
+        (await saveAll({ reload: false })) &&
+        (await call('publish', {}, 'Videó publikálva.'))
+      // The server sets the status and the upload date.
+      if (published) {
+        setBusy(true)
+        try {
+          await onReload()
+        } finally {
+          setBusy(false)
+        }
+      }
+    } finally {
+      setReloading(false)
+    }
   }
 
   async function archiveAction() {
@@ -444,7 +478,7 @@ function VideoEditor({
   const statusLabel = videoStatusLabel(detail.status)
 
   return (
-    <main className="flex w-full flex-col gap-6" inert={publishing}>
+    <main className="flex w-full flex-col gap-6" inert={reloading}>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-(--bss-text)">{detail.title}</h1>
         <span className="rounded bg-(--nav-search-bg) px-2 py-1 text-xs font-bold text-(--bss-text-secondary)">
@@ -616,6 +650,17 @@ function VideoEditor({
             )}
           </>
         )}
+        <AdminVideoMediaPreview
+          videoId={detail.id}
+          title={detail.title}
+          videoUrl={detail.videoUrl}
+          hqUrl={detail.hqUrl}
+          lqUrl={detail.lqUrl}
+          thumbnailUrl={detail.thumbnailUrl}
+          keyframeUrl={detail.keyframeUrl}
+          embedUrl={detail.embedUrl}
+          hasUnsavedMediaChanges={mediaDirty}
+        />
       </section>
 
       <section className="flex flex-col gap-4 rounded border border-(--nav-border-b) p-4">

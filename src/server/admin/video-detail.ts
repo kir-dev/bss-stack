@@ -30,7 +30,11 @@ export interface AdminVideoDetail {
   mediaSource: VideoMediaSourceKind
   youtubeVideoId: string | null
   videoUrl: string | null
+  hqUrl: string | null
+  lqUrl: string | null
   thumbnailUrl: string | null
+  keyframeUrl: string | null
+  embedUrl: string | null
   visibility: string
   status: string
   eventId: string | null

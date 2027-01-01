@@ -44,6 +44,7 @@ export default function VideoDetailPlayer({
   posterUrl,
   title,
   startTime,
+  countView = true,
 }: Readonly<{
   videoId: string
   videoUrl: string
@@ -52,6 +53,7 @@ export default function VideoDetailPlayer({
   posterUrl?: string | null
   title: string
   startTime?: number
+  countView?: boolean
 }>) {
   const playerRef = useRef<HTMLDivElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -254,7 +256,7 @@ export default function VideoDetailPlayer({
       clearTimeout(hudTimerRef.current)
       hudTimerRef.current = null
     }
-    if (countedRef.current) return
+    if (!countView || countedRef.current) return
 
     countedRef.current = true
     void fetch(`/api/videos/${videoId}/view`, { method: 'POST' }).catch(
