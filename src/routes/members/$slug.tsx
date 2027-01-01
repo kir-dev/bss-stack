@@ -6,11 +6,13 @@ import {
 } from '@tanstack/react-router'
 import { createServerFn } from '@tanstack/react-start'
 import { getRequest } from '@tanstack/react-start/server'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getMemberActivity, getMemberProfile } from '#/server/pages/members.ts'
+import { MemberIntroductionSection } from '#/components/MemberIntroductionSection.tsx'
 import { groupActivity } from '#/lib/activity.ts'
 import type { ActivityRow } from '#/lib/activity.ts'
+import { postJson } from '#/lib/admin-api.ts'
 import { resolveViewerStateFromRequest } from '#/server/pages/viewer.ts'
 import { fetchViewerState } from '#/server/pages/viewer-fn.ts'
 import { getDefaultDb } from '#/server/auth/session-store.ts'
@@ -21,6 +23,10 @@ import {
 } from '#/server/shared/server-fn-input.ts'
 import { formatCalendarDateHu } from '#/lib/format-date.ts'
 import { formatAcademicSemesterHu } from '#/lib/academic-semester.ts'
+import {
+  backstageMemberUrl,
+  canEditMemberIntroduction,
+} from '#/lib/member-profile.ts'
 import { memberProfilePath, memberSlug } from '#/lib/member-slug.ts'
 import { SITE_NAME, pageHead } from '#/lib/seo.ts'
 
@@ -116,13 +122,21 @@ function MemberProfilePage() {
   const search = Route.useSearch()
   const view = search.view ?? 'year'
   const [extraRows, setExtraRows] = useState<Array<ActivityRow>>([])
+  const [introduction, setIntroduction] = useState<string | null>(
+    profile.introduction,
+  )
+
+  useEffect(() => {
+    setIntroduction(profile.introduction)
+  }, [profile.sub, profile.introduction])
 
   const viewerQuery = useQuery({
     queryKey: ['viewer'],
     queryFn: fetchViewerState,
     staleTime: 60_000,
   })
-  const level = viewerQuery.data?.level ?? 'anonymous'
+  const viewer = viewerQuery.data
+  const level = viewer?.level ?? 'anonymous'
 
   const firstPageQuery = useQuery({
     queryKey: ['member-activity', profile.sub, 0, level],
@@ -169,6 +183,30 @@ function MemberProfilePage() {
     setExtraRows((prev) => [...prev, ...result.items])
   }
 
+  async function handleSaveIntroduction(
+    nextIntroduction: string,
+  ): Promise<
+    { ok: true; introduction: string | null } | { ok: false; message: string }
+  > {
+    const result = await postJson<{
+      ok: true
+      introduction: string | null
+    }>(`/api/members/${encodeURIComponent(profile.sub)}/introduction`, {
+      introduction: nextIntroduction,
+    })
+    if (!result.ok) {
+      return { ok: false, message: result.error.message }
+    }
+    setIntroduction(result.data.introduction)
+    return { ok: true, introduction: result.data.introduction }
+  }
+
+  const isOwnProfile =
+    viewer !== undefined &&
+    viewer.loggedIn &&
+    (viewer.level === 'member' || viewer.level === 'leadership') &&
+    viewer.sub === profile.sub
+
   return (
     <main className="site-width my-[4dvh]">
       <div className="flex flex-col gap-6 md:flex-row md:gap-8">
@@ -177,10 +215,20 @@ function MemberProfilePage() {
           src={profile.avatarUrl ?? '/default-avatar.png'}
           alt={profile.fullName}
         />
-        <div className="flex flex-col gap-[2dvh] text-xl">
+        <div className="flex min-w-0 flex-1 flex-col gap-[2dvh] text-xl">
           <h1 className="text-4xl font-bold text-(--bss-text)">
             {profile.fullName}
           </h1>
+          {isOwnProfile && (
+            <a
+              href={backstageMemberUrl(profile.sub)}
+              target="_blank"
+              rel="noreferrer"
+              className="solid-btn inline-flex w-fit items-center gap-1.5 bg-(--orange) px-4 py-2 text-sm font-bold text-white"
+            >
+              Szerkesztés Backstage-en ↗
+            </a>
+          )}
           {profile.nickname !== null && (
             <p>
               <span className="font-bold text-(--members-data-category)">
@@ -213,16 +261,14 @@ function MemberProfilePage() {
               </span>
             </p>
           )}
-          {profile.introduction !== null && (
-            <div>
-              <span className="font-bold text-(--members-data-category)">
-                Bemutatkozás
-              </span>
-              <p className="whitespace-pre-line text-(--members-data)">
-                {profile.introduction}
-              </p>
-            </div>
-          )}
+          <MemberIntroductionSection
+            introduction={introduction}
+            canEdit={
+              viewer !== undefined &&
+              canEditMemberIntroduction(viewer, profile.sub)
+            }
+            onSave={handleSaveIntroduction}
+          />
         </div>
       </div>
 

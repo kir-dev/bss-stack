@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from '@tanstack/react-router'
+import { backstageMemberUrl } from '#/lib/member-profile.ts'
+import { memberSlug } from '#/lib/member-slug.ts'
 import type { ViewerStateDto } from '#/server/pages/viewer-fn.ts'
 
 const LEVEL_LABELS: Record<ViewerStateDto['level'], string> = {
@@ -142,6 +144,36 @@ export default function UserMenu({ viewer }: { viewer: ViewerStateDto }) {
               </p>
             </div>
           </div>
+
+          {(viewer.level === 'member' || viewer.level === 'leadership') &&
+            viewer.sub !== null && (
+              <>
+                <Link
+                  to="/members/$slug"
+                  params={{
+                    slug: memberSlug({
+                      sub: viewer.sub,
+                      username: viewer.username,
+                    }),
+                  }}
+                  role="menuitem"
+                  onClick={() => setOpen(false)}
+                  className={itemClass}
+                >
+                  Profil
+                </Link>
+                <a
+                  href={backstageMemberUrl(viewer.sub)}
+                  target="_blank"
+                  rel="noreferrer"
+                  role="menuitem"
+                  onClick={() => setOpen(false)}
+                  className={itemClass}
+                >
+                  Backstage
+                </a>
+              </>
+            )}
 
           {viewer.canAccessAdmin && (
             <Link

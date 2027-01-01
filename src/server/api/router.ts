@@ -3,6 +3,7 @@ import { apiNotFoundResponse } from '#/server/api/http.ts'
 import { livenessResponse, readinessResponse } from '#/server/jobs/health.ts'
 import { handleVideoView } from '#/server/api/view-routes.ts'
 import { handleSearch } from '#/server/api/search-routes.ts'
+import { handleMemberIntroductionRoute } from '#/server/api/member-routes.ts'
 import { handleAdminVideoRoutes } from '#/server/api/admin/video-routes.ts'
 import { handleAdminEventRoutes } from '#/server/api/admin/event-routes.ts'
 import {
@@ -27,6 +28,8 @@ const authHandlers = createAuthRouteHandlers()
 
 const VIDEO_VIEW_PATTERN = /^\/api\/videos\/([0-9a-f-]+)\/view$/
 
+const MEMBER_INTRODUCTION_PATTERN = /^\/api\/members\/([^/]+)\/introduction$/
+
 const ADMIN_VIDEO_ACTION_PATTERN =
   /^\/api\/admin\/videos\/([0-9a-f-]+)\/(update|publish|archive|trash|restore|tags|staff|related)$/
 
@@ -45,6 +48,11 @@ export async function handleApiRequest(request: Request): Promise<Response> {
   const viewMatch = VIDEO_VIEW_PATTERN.exec(pathname)
   if (viewMatch !== null) {
     return handleVideoView(request, viewMatch[1])
+  }
+
+  const memberIntroductionMatch = MEMBER_INTRODUCTION_PATTERN.exec(pathname)
+  if (memberIntroductionMatch !== null) {
+    return handleMemberIntroductionRoute(request, memberIntroductionMatch[1])
   }
 
   if (pathname === '/api/admin/videos') {

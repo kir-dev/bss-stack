@@ -1,5 +1,6 @@
 import { atLeast } from '#/server/auth/viewer.ts'
 import type { Viewer } from '#/server/auth/viewer.ts'
+import { canEditMemberIntroduction } from '#/lib/member-profile.ts'
 
 export function isMember(viewer: Viewer): boolean {
   return atLeast(viewer, 'member')
@@ -53,6 +54,8 @@ export const can = {
     return isLeadership(viewer)
   },
 } as const
+
+export { canEditMemberIntroduction }
 
 /** Any part of the admin area requires at least membership. */
 export function isAdminAreaAllowed(viewer: Viewer): boolean {
