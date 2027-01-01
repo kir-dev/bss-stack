@@ -5,6 +5,12 @@ import type { Executor } from '#/server/shared/db-executor.ts'
 import { searchVideosDetailed } from '#/server/search/service.ts'
 import type { VideoSort } from '#/server/search/service.ts'
 import {
+  PREDEFINED_VIDEO_CATEGORY_TAGS,
+  VIDEO_VISIBILITY_VALUES,
+  shouldExcludePredefinedTags,
+} from '#/lib/video-categories.ts'
+import type { VideoVisibilityFilter } from '#/lib/video-categories.ts'
+import {
   optionalStringInput,
   recordInput,
   searchValueInput,
@@ -35,6 +41,7 @@ export interface VideoListRawSearch {
   event?: string
   from?: string
   to?: string
+  visibility?: string
 }
 
 export function videoListSearchInput(input: unknown): VideoListRawSearch {
@@ -51,6 +58,7 @@ export function videoListSearchInput(input: unknown): VideoListRawSearch {
     event: optionalStringInput(raw['event']),
     from: optionalStringInput(raw['from']),
     to: optionalStringInput(raw['to']),
+    visibility: optionalStringInput(raw['visibility']),
   }
 }
 
@@ -60,6 +68,8 @@ export interface ParsedVideoListQuery {
   page: number
   perPage: number
   tagNames: string[]
+  excludeTagNames?: string[]
+  visibility?: VideoVisibilityFilter
   eventSlug: string
   recordedFrom: string
   recordedTo: string
@@ -86,12 +96,24 @@ export function parseVideoListSearch(
   const rawTags = raw.tags === undefined ? [] : [raw.tags].flat()
   const tagNames = rawTags.map((tag) => tag.trim()).filter((tag) => tag !== '')
 
+  const visibility = (VIDEO_VISIBILITY_VALUES as readonly string[]).includes(
+    raw.visibility ?? '',
+  )
+    ? (raw.visibility as VideoVisibilityFilter)
+    : undefined
+
+  const excludeTagNames = shouldExcludePredefinedTags(tagNames)
+    ? [...PREDEFINED_VIDEO_CATEGORY_TAGS]
+    : []
+
   return {
     q: typeof raw.q === 'string' ? raw.q.trim() : '',
     sort,
     page,
     perPage,
     tagNames,
+    excludeTagNames,
+    visibility,
     eventSlug: typeof raw.event === 'string' ? raw.event : '',
     recordedFrom: isIsoDate(raw.from) ? raw.from : '',
     recordedTo: isIsoDate(raw.to) ? raw.to : '',
@@ -151,6 +173,11 @@ export async function getVideoListPage(
     viewer,
     query: query.q === '' ? undefined : query.q,
     tagNames: query.tagNames.length > 0 ? query.tagNames : undefined,
+    excludeTagNames:
+      query.excludeTagNames !== undefined && query.excludeTagNames.length > 0
+        ? query.excludeTagNames
+        : undefined,
+    visibility: query.visibility,
     eventId,
     recordedFrom: query.recordedFrom === '' ? undefined : query.recordedFrom,
     recordedTo: query.recordedTo === '' ? undefined : query.recordedTo,

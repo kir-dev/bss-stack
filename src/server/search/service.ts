@@ -10,6 +10,7 @@ import type {
   VideoEncodingGroup,
   VideoMediaSourceKind,
 } from '#/lib/video-media.ts'
+import type { VideoVisibilityFilter } from '#/lib/video-categories.ts'
 
 export const MIN_QUERY_LENGTH = 2
 const TRIGRAM_THRESHOLD = 0.3
@@ -284,6 +285,10 @@ export interface VideoSearchFilters {
   query?: string
   /** Tag NAMES joined with `AND`: only videos having all the tags. */
   tagNames?: string[]
+  /** Tag NAMES to exclude: videos having any of these tags are omitted. */
+  excludeTagNames?: string[]
+  /** Exact visibility filter, always intersected with the viewer's level. */
+  visibility?: VideoVisibilityFilter
   eventId?: string
   recordedFrom?: string
   recordedTo?: string
@@ -316,6 +321,16 @@ function orderSql(sort: VideoSort): string {
 }
 
 /**
+ * Accent- and case-insensitive normalization for tag matching in SQL.
+ * Uses an explicit 9-to-9 Hungarian character mapping because the legacy
+ * `bss_norm` DB function maps 9 characters (`áéíóöőúüű`) to 8 (`aeioouuu`),
+ * turning `ő` into `u` and dropping `ű`.
+ */
+function tagNormSql(expr: SQL): SQL {
+  return sql`translate(lower(trim(regexp_replace(coalesce(${expr}, ''), '\\s+', ' ', 'g'))), 'áéíóöőúüűÁÉÍÓÖŐÚÜŰ', 'aeiooouuuaeiooouuu')`
+}
+
+/**
  * Stable, server-side paginated video filtering. Every condition is applied
  * in the SQL; visibility is filtered by the viewer's level.
  */
@@ -344,8 +359,18 @@ export async function searchVideosDetailed(
     conditions.push(sql`
       exists (
         select 1 from video_tags vt join tags t on t.id = vt.tag_id
-        where vt.video_id = v.id and bss_norm(t.name) = bss_norm(${tagName})
+        where vt.video_id = v.id and ${tagNormSql(sql`t.name`)} = ${tagNormSql(sql`${tagName}`)}
       )`)
+  }
+  for (const tagName of filters.excludeTagNames ?? []) {
+    conditions.push(sql`
+      not exists (
+        select 1 from video_tags vt join tags t on t.id = vt.tag_id
+        where vt.video_id = v.id and ${tagNormSql(sql`t.name`)} = ${tagNormSql(sql`${tagName}`)}
+      )`)
+  }
+  if (filters.visibility !== undefined) {
+    conditions.push(sql`v.visibility = ${filters.visibility}`)
   }
   if (filters.eventId !== undefined) {
     conditions.push(sql`v.event_id = ${filters.eventId}`)

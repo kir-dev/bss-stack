@@ -40,6 +40,7 @@ const loadVideoHits = createServerFn({ method: 'GET' })
       page: 1,
       perPage: 50,
       tagNames: [],
+      excludeTagNames: [],
       eventSlug: '',
       recordedFrom: '',
       recordedTo: '',

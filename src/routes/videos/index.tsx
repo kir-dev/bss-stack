@@ -22,7 +22,14 @@ import {
   AdminSearchSelect,
   FILTER_LABEL_CLASS,
 } from '#/components/admin/SearchSelect.tsx'
+import type { SearchSelectOption } from '#/components/admin/SearchSelect.tsx'
 import type { VideoListRawSearch } from '#/server/pages/video-list.ts'
+import { fetchViewerState } from '#/server/pages/viewer-fn.ts'
+import {
+  SCHONHERZ_VIDEOS_NOTICE,
+  availableVisibilityFilterOptions,
+  videoPageTitle,
+} from '#/lib/video-categories.ts'
 import { pageHead, pagedPath } from '#/lib/seo.ts'
 
 const loadVideoList = createServerFn({ method: 'GET' })
@@ -73,6 +80,7 @@ export const Route = createFileRoute('/videos/')({
       event: pickString('event'),
       from: pickString('from'),
       to: pickString('to'),
+      visibility: pickString('visibility'),
       ...(tags !== undefined && tags.length > 0 ? { tags } : {}),
     }
   },
@@ -83,12 +91,13 @@ export const Route = createFileRoute('/videos/')({
       queryFn: () => loadVideoList({ data: deps.search }),
     }),
   head: ({ match }) => {
-    const { page, q, sort, perPage, event, from, to, tags } = match.search
-    const filtered = [q, sort, perPage, event, from, to, tags].some(
+    const { page, q, sort, perPage, event, from, to, tags, visibility } =
+      match.search
+    const filtered = [q, sort, perPage, event, from, to, tags, visibility].some(
       (value) => value !== undefined,
     )
     return pageHead({
-      title: 'Videók',
+      title: videoPageTitle(parseVideoListSearch(match.search).tagNames),
       description: 'A Budavári Schönherz Stúdió videói.',
       path: filtered ? '/videos' : pagedPath('/videos', page),
     })
@@ -123,7 +132,15 @@ function VideoListPage() {
     queryFn: loadFilterOptions,
     staleTime: 5 * 60_000,
   })
+  const viewerQuery = useQuery({
+    queryKey: ['viewer'],
+    queryFn: fetchViewerState,
+    staleTime: 60_000,
+  })
   const parsed = parseVideoListSearch(rawSearch)
+  const visibilityOptions = availableVisibilityFilterOptions(
+    viewerQuery.data?.level ?? 'anonymous',
+  )
 
   function update(patch: Partial<VideoListRawSearch>) {
     navigate({
@@ -134,12 +151,18 @@ function VideoListPage() {
 
   return (
     <main className="site-width my-[4dvh]">
-      <h1 className="mb-6 text-3xl font-bold text-(--bss-text)">Videók</h1>
+      <h1 className="mb-2 text-3xl font-bold text-(--bss-text)">
+        {videoPageTitle(parsed.tagNames)}
+      </h1>
+      <p className="mb-4 text-sm text-(--bss-text-secondary)">
+        {SCHONHERZ_VIDEOS_NOTICE}
+      </p>
 
       <VideoFilterBar
         parsed={parsed}
         raw={rawSearch}
         options={optionsQuery.data}
+        visibilityOptions={visibilityOptions}
         onUpdate={update}
         onReset={() => navigate({ to: '/videos', search: {} })}
       />
@@ -200,12 +223,14 @@ function VideoFilterBar({
   parsed,
   raw,
   options,
+  visibilityOptions,
   onUpdate,
   onReset,
 }: {
   parsed: ReturnType<typeof parseVideoListSearch>
   raw: VideoListRawSearch
   options?: Awaited<ReturnType<typeof getVideoFilterOptions>>
+  visibilityOptions: ReadonlyArray<SearchSelectOption>
   onUpdate: (patch: Partial<VideoListRawSearch>) => void
   onReset: () => void
 }) {
@@ -276,6 +301,19 @@ function VideoFilterBar({
         allTags={options?.tags.map((tag) => tag.name) ?? []}
         onChange={(tags) => onUpdate({ tags })}
       />
+      {visibilityOptions.length > 0 && (
+        <div className="w-40">
+          <AdminSearchSelect
+            label="Láthatóság"
+            value={parsed.visibility ?? ''}
+            options={visibilityOptions}
+            onChange={(value) => onUpdate({ visibility: value || undefined })}
+            placeholder="Mind"
+            emptyOptionLabel="Mind"
+            labelClassName={FILTER_LABEL_CLASS}
+          />
+        </div>
+      )}
       <div className="w-48">
         <AdminSearchSelect
           label="Rendezés"

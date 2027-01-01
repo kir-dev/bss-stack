@@ -28,6 +28,7 @@ import type {
   VideoDetail,
 } from '#/server/pages/video-detail.ts'
 import { YOUTUBE_KEYFRAME_SIZE } from '#/lib/video-media.ts'
+import { SCHONHERZ_VIDEOS_NOTICE } from '#/lib/video-categories.ts'
 
 // Matches the `VideoGridSection` grid inside the max-w-5xl content column.
 const RELATED_THUMBNAIL_SIZES =
@@ -200,6 +201,10 @@ function VideoDetailPage() {
             </div>
           )}
         </dl>
+
+        <p className="mb-4 text-sm text-(--bss-text-secondary)">
+          {SCHONHERZ_VIDEOS_NOTICE}
+        </p>
 
         {detail.event !== null && (
           <p className="my-4 leading-relaxed">
